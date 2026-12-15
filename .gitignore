@@ -1,0 +1,4 @@
+# 打包出來的安裝檔（用 blender --command extension build 產生）
+*.zip
+__pycache__/
+*.pyc

@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "paintopo"
+version = "0.3.0"
+name = "Paintopo"
+tagline = "Retopology by drawing with Point and Face modes"
+maintainer = "Paintopo"
+type = "add-on"
+
+blender_version_min = "5.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+tags = ["Mesh", "Modeling"]

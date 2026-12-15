@@ -1,0 +1,232 @@
+"""Retopo 網格（target 物件）的編輯層：三種模式共用同一份 BMesh。
+
+- 每次修改後 changed() 寫回物件，視窗立刻看得到。
+- snapshot() / restore() 給工具內的 Ctrl+Z 用。
+- screen() 快取每個頂點的螢幕座標與是否被高模擋住（視角或網格變了才重算）。
+"""
+
+import bmesh
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+
+class RetopoMesh:
+    def __init__(self, obj):
+        self.obj = obj
+        self.bm = bmesh.new()
+        self.bm.from_mesh(obj.data)
+        self.mw = obj.matrix_world.copy()
+        self.imw = self.mw.inverted()
+        self.imw3 = self.imw.to_3x3()
+        scale = self.mw.to_scale()
+        self.local_scale = 1.0 / max(1e-9, max(abs(scale.x), abs(scale.y), abs(scale.z)))
+        self.version = 0
+        self._bvh = None
+        self._screen = None
+        self._screen_key = None
+        self._lookup()
+
+    # ------------------------------------------------------------------ 基本
+
+    def _lookup(self):
+        self.bm.verts.ensure_lookup_table()
+        self.bm.edges.ensure_lookup_table()
+        self.bm.faces.ensure_lookup_table()
+        self.bm.verts.index_update()
+        self.bm.edges.index_update()
+        self.bm.faces.index_update()
+
+    def changed(self):
+        self.bm.normal_update()
+        self._lookup()
+        self.bm.to_mesh(self.obj.data)
+        self.obj.data.update()
+        self.version += 1
+        self._bvh = None
+        self._screen = None
+        self._screen_key = None
+
+    def free(self):
+        self.bm.free()
+
+    def snapshot(self):
+        return self.bm.copy()
+
+    def restore(self, snap):
+        self.bm.free()
+        self.bm = snap
+        self.changed()
+
+    def co(self, v):
+        return self.mw @ v.co
+
+    def set_co(self, v, p):
+        v.co = self.imw @ p
+
+    def new_vert(self, p):
+        return self.bm.verts.new(self.imw @ p)
+
+    @staticmethod
+    def is_open(v):
+        """還能長新面的頂點：孤立點，或在邊界上。"""
+        if not v.link_edges:
+            return True
+        return any(len(e.link_faces) < 2 for e in v.link_edges)
+
+    @staticmethod
+    def is_loose(v):
+        return not v.link_edges
+
+    # ------------------------------------------------------------------ 查詢
+
+    def screen(self, view, surface, tol):
+        """每個頂點的螢幕座標（看不到的是 None），依 bm.verts 的 index。"""
+        key = (self.version, view.key())
+        if key != self._screen_key:
+            out = []
+            for v in self.bm.verts:
+                p = self.co(v)
+                s = view.to2d(p)
+                if s is not None and not (0 <= s.x <= view.region.width and 0 <= s.y <= view.region.height):
+                    s = None
+                if s is not None and not view.visible(p, surface, tol):
+                    s = None
+                out.append(s)
+            self._screen = out
+            self._screen_key = key
+        return self._screen
+
+    def bvh(self):
+        if self._bvh is None:
+            self._bvh = BVHTree.FromBMesh(self.bm)
+        return self._bvh
+
+    def ray_face(self, origin, direction):
+        if not self.bm.faces:
+            return None
+        loc, _nor, idx, _dist = self.bvh().ray_cast(self.imw @ origin, (self.imw3 @ direction).normalized())
+        if idx is None:
+            return None
+        return self.bm.faces[idx], self.mw @ loc
+
+    def distance_to_faces(self, p):
+        if not self.bm.faces:
+            return None
+        loc, _nor, _idx, _dist = self.bvh().find_nearest(self.imw @ p)
+        if loc is None:
+            return None
+        return (self.mw @ loc - p).length
+
+    def boundary_loops(self):
+        """邊界迴圈：[[BMVert...]]，沿面的繞行方向排列（封閉，頭尾不重複）。"""
+        loops = []
+        seen = set()
+        for e0 in self.bm.edges:
+            if len(e0.link_faces) != 1 or e0.index in seen:
+                continue
+            seen.add(e0.index)
+            lp = e0.link_loops[0]
+            start, cur = lp.vert, lp.link_loop_next.vert
+            verts = [start]
+            ok = True
+            while cur is not start:
+                verts.append(cur)
+                nxt = None
+                for e in cur.link_edges:
+                    if len(e.link_faces) == 1 and e.index not in seen:
+                        nxt = e
+                        break
+                if nxt is None:
+                    ok = False
+                    break
+                seen.add(nxt.index)
+                cur = nxt.other_vert(cur)
+            if ok and len(verts) >= 3:
+                loops.append(verts)
+        return loops
+
+    # ------------------------------------------------------------------ 編輯
+
+    def add_patch(self, patch, surface, weld):
+        """把 PatchMesh 寫進來，並把邊界和既有的開放頂點焊接。"""
+        if not patch.faces:
+            return 0
+        existing = [v for v in self.bm.verts if self.is_open(v)]
+        verts = [self.new_vert(p) for p in patch.verts]
+
+        # 面的方向：多數決比對高模法線（每塊 patch 內部本來就一致）
+        votes = 0
+        step = max(1, len(patch.faces) // 12)
+        for f in patch.faces[::step]:
+            a, b, c, d = (patch.verts[i] for i in f)
+            n = (c - a).cross(d - b)
+            hit = surface.nearest((a + b + c + d) * 0.25)
+            if hit is not None:
+                votes += 1 if n.dot(hit[1]) >= 0 else -1
+        flip = votes < 0
+
+        made = 0
+        for f in patch.faces:
+            vs = [verts[i] for i in f]
+            if flip:
+                vs.reverse()
+            try:
+                self.bm.faces.new(vs)
+                made += 1
+            except ValueError:
+                pass
+        bmesh.ops.remove_doubles(self.bm, verts=verts + existing, dist=weld * self.local_scale)
+        self.changed()
+        return made
+
+    def make_face(self, verts, surface):
+        """用 4 個頂點建一個面，方向對齊高模法線。已經有了就回傳 None。"""
+        pts = [self.co(v) for v in verts]
+        n = (pts[2] - pts[0]).cross(pts[3] - pts[1])
+        hit = surface.nearest(sum(pts, Vector()) / 4)
+        if hit is not None and n.dot(hit[1]) < 0:
+            verts = list(reversed(verts))
+        for a, b in zip(verts, verts[1:] + verts[:1]):
+            e = self.bm.edges.get((a, b))
+            if e is not None and len(e.link_faces) >= 2:
+                return None
+        try:
+            return self.bm.faces.new(verts)
+        except ValueError:
+            return None
+
+    def relax(self, verts, surface, factor=0.5, weights=None):
+        """切向 Laplacian 平滑；只動傳進來的頂點，移完投回表面。
+
+        邊界上的點只跟兩旁的邊界點平均（沿著邊界順），而且多做一次反向的 Taubin 步驟，
+        邊界才不會越平滑越往內縮。
+        """
+        n = self._relax_pass(verts, surface, factor, weights)
+        border = [k for k, v in enumerate(verts) if self.is_open(v)]
+        if border:
+            self._relax_pass([verts[k] for k in border], surface, -factor * 1.06,
+                             [weights[k] for k in border] if weights is not None else None)
+        return n
+
+    def _relax_pass(self, verts, surface, factor, weights):
+        moved = []
+        for k, v in enumerate(verts):
+            if self.is_open(v):
+                nb = [e.other_vert(v) for e in v.link_edges if len(e.link_faces) <= 1]
+                if len(nb) != 2:
+                    continue
+            else:
+                nb = [e.other_vert(v) for e in v.link_edges]
+            if not nb:
+                continue
+            p = self.co(v)
+            avg = sum((self.co(o) for o in nb), Vector()) / len(nb)
+            w = factor * (weights[k] if weights is not None else 1.0)
+            d = (avg - p) * w
+            n = surface.normal(p)
+            d -= n * d.dot(n)
+            moved.append((v, p + d))
+        for v, p in moved:
+            hit = surface.nearest(p)
+            self.set_co(v, hit[0] if hit is not None else p)
+        return len(moved)
