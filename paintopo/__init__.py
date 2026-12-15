@@ -1,8 +1,8 @@
 bl_info = {
-    "name": "Paintopo (prototype)",
+    "name": "Paintopo",
     "author": "Paintopo",
-    "version": (0, 3, 0),
-    "blender": (4, 2, 0),
+    "version": (1, 0, 0),
+    "blender": (5, 2, 0),
     "location": "View3D > Sidebar > Paintopo",
     "description": "Retopology by drawing: Point / Face modes",
     "category": "Mesh",

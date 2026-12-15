@@ -404,8 +404,13 @@ class PAINTOPO_OT_draw(bpy.types.Operator):
                 self._update_status(context)
                 return {'RUNNING_MODAL'}
             if t in {'ESC', 'RIGHTMOUSE'}:
-                # 拖曳到一半（例如拉長面、標記刪除時已經放開修飾鍵）：先讓工具取消那次拖曳，不離開工具
-                if getattr(tool, "drag", None) is not None and tool.on_event(event, co):
+                # 拖曳到一半（例如拉長面、標記刪除、面模式畫線時已經放開修飾鍵）：先讓工具取消那次拖曳，不離開工具
+                if (getattr(tool, "drag", None) is not None or getattr(tool, "busy", False)) and tool.on_event(event, co):
+                    self._update_status(context)
+                    self.area.tag_redraw()
+                    return {'RUNNING_MODAL'}
+                # 面模式：右鍵在導引線上 = 刪掉那一段（不在線上才離開工具）
+                if t == 'RIGHTMOUSE' and hasattr(tool, "on_rmb") and tool.on_rmb(co):
                     self._update_status(context)
                     self.area.tag_redraw()
                     return {'RUNNING_MODAL'}

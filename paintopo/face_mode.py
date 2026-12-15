@@ -5,6 +5,8 @@
   - 和別條線交叉就在交點切開；超出交點一小截的線頭自動剪掉
   - Ctrl + 拖曳黃點可以移動它，放到別的節點上就合併（不按 Ctrl 從黃點上畫是畫新線）
   - 左鍵在導引線上點一下：在那裡加一個節點（把線切成兩段）
+  - 右鍵在導引線上：刪掉那一段（兩個節點之間的那條線；游標停在線上時那段會亮起來）；
+    不在線上的右鍵照舊離開工具。畫線、平滑到一半按右鍵 / Esc 只取消那一下
   - 既有網格的邊界會被當成「固定段數的導引線」，新區域可以直接接在舊網格旁邊
   - Shift 是平滑筆刷（和點模式共用 brush.py）：網格上白色（邊界不動），網格外按下 Shift 黃色
     （邊界一起平滑，Shift 按著不放就一直是黃色）；貼在邊界頂點上的節點跟著頂點走
@@ -25,6 +27,7 @@ HINTS = [  # 上方面板排成兩欄：左邊畫線 / 節點，右邊密度與 
     ("LMB drag", "draw guide, closed loops fill"),
     ("Ctrl+drag yellow", "move node (drop on a node = merge)"),
     ("Click a guide", "add a node there"),
+    ("RMB on a guide", "delete that segment"),
     ("Enter", "build faces"),
     ("Ctrl+Wheel", "density"),
     ("Shift on mesh", "white smooth, border stays"),
@@ -93,6 +96,7 @@ class FaceTool:
         self.smooth = None       # Shift 平滑中：{"scr", "border", "pins", "base"}
         self.brush_hover = None  # Shift 按著、沒在拖：None / False（白）/ True（黃）
         self.line_hover = None   # 游標在導引線上：點一下會加節點的位置
+        self.stroke_hover = None # 游標在導引線上：右鍵會刪掉的那一段（sid）
         self.yellow = False      # 在網格外按下 Shift：放開 Shift 前一直是黃色平滑
         self.regions = []
         self._patch_cache = {}
@@ -108,7 +112,7 @@ class FaceTool:
         nodes, strokes, self._nid, self._sid = st
         self.nodes = {k: p.copy() for k, p in nodes.items()}
         self.strokes = {k: s.copy() for k, s in strokes.items()}
-        self.capture = self.drag = self.hover = self.smooth = self.line_hover = None
+        self.capture = self.drag = self.hover = self.smooth = self.line_hover = self.stroke_hover = None
         self.refresh()
 
     def dump(self):
@@ -840,6 +844,9 @@ class FaceTool:
         if self.capture is not None:
             if t in MOVE:
                 self.capture.add(co)
+            elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
+                self.capture = None  # 畫到一半取消：這條線不要了
+                self._update_hover(co, event.shift, event.ctrl)
             elif t == 'LEFTMOUSE' and v == 'RELEASE':
                 if self.capture.valid():
                     self._finish_stroke()
@@ -885,8 +892,36 @@ class FaceTool:
             return True
         return False
 
+    @property
+    def busy(self):
+        """畫線、拖節點、平滑到一半：Esc / 右鍵先交給工具取消那一下，不離開工具。"""
+        return self.capture is not None or self.drag is not None or self.smooth is not None
+
+    def on_rmb(self, co):
+        """右鍵（沒按修飾鍵、沒在拖）：游標在導引線上就刪掉那一段，回傳 True；不在線上回傳 False（離開工具）。"""
+        sid = self._stroke_at(co)
+        if sid is None:
+            return False
+        self.ctx.push_undo()
+        del self.strokes[sid]
+        self._cleanup()  # 沒有線的節點一起拿掉
+        self.refresh()
+        self._update_hover(co, False, False)
+        return True
+
+    def _stroke_at(self, co):
+        """游標附近（LINE_PX 內）、看得到的那一段導引線的 sid；既有網格的邊界不算。"""
+        ctx = self.ctx
+        view = ctx.view
+        best, bd = None, view.px(LINE_PX)
+        for sid, st in self.strokes.items():
+            d, i, t = core.closest_on_polyline_2d([view.to2d(p) for p in st.points], co)
+            if i >= 0 and d < bd and view.visible(st.points[i].lerp(st.points[i + 1], t), ctx.surface, ctx.tol):
+                best, bd = sid, d
+        return best
+
     def _update_hover(self, co, shift, ctrl):
-        self.line_hover = None
+        self.line_hover = self.stroke_hover = None
         self.brush_hover = (self.yellow or not self._over_mesh(co)) if shift and not ctrl else None
         if ctrl:
             self.hover = self._hover_node(co)
@@ -896,6 +931,7 @@ class FaceTool:
             self.hover = None
             hit = self._line_at(co)
             self.line_hover = hit[3] if hit is not None else None
+            self.stroke_hover = self._stroke_at(co)
 
     def _line_at(self, co):
         """游標附近（LINE_PX 內）的導引線：(sid, seg, frac, 點)；太靠近節點的不算。"""
@@ -988,6 +1024,7 @@ class FaceTool:
 
     def leave(self):
         self.capture = self.drag = self.hover = self.smooth = self.brush_hover = self.line_hover = None
+        self.stroke_hover = None
         self.yellow = False
 
     # ------------------------------------------------------------------ 顯示
@@ -996,6 +1033,8 @@ class FaceTool:
         ok = sum(1 for r in self.regions if r.valid)
         bad = len(self.regions) - ok
         text = f"guides {len(self.strokes)} | fill {ok}"
+        if self.stroke_hover in self.strokes and self.capture is None and self.drag is None:
+            text = "RMB: delete this segment | " + text
         if bad:
             text += f" | {bad} can't fill (red)"
         return text + f" | quad size {self.ctx.quad_size:.4g} | brush {self.ctx.brush_px:.0f}px"
@@ -1018,6 +1057,10 @@ class FaceTool:
         guide = []
         for st in self.strokes.values():
             guide.extend(_segments(st.points))
+        # 右鍵會刪掉的那一段：底下墊一條白色粗線（亮起來）
+        hs = self.strokes.get(self.stroke_hover) if self.capture is None and self.drag is None and self.smooth is None else None
+        if hs is not None:
+            p.lines(_segments(hs.points), (COLOR_HOVER[0], COLOR_HOVER[1], COLOR_HOVER[2], 0.75), 6.0)
         p.lines(guide, COLOR_GUIDE, 2.5)
         p.lines(bad, COLOR_BAD, 3.0)
         if self.capture is not None and len(self.capture.pts) > 1:
