@@ -5,7 +5,7 @@
 直接在高模上畫出佈線的重拓樸工具，分成兩種模式：
 
 - **點**：仿 Maya Quad Draw，用點和 Shift 補面；從邊界的邊拉出來的一條面，放開後可以像 Bezier 曲線一樣拉彎；
-  Shift 複選邊界的邊（Shift+雙擊像 Maya 一樣選一段 / 一整圈）一起擠出、接到別的邊界，選一整圈封閉的邊就能填洞；
+  Shift 複選邊界的邊（Shift+雙擊像 Maya 一樣選一段 / 一整條）一起擠出、接到別的邊界，選一整圈封閉的邊就能填洞；
   左鍵拖點、邊、面就是移動，拖到別的點上會吸過去合併。
 - **面**：畫導引線，任何封閉的區域都會自動填成四邊形；兩圈之間畫一條線就 bridge，洞裡點一下就填洞。
 - 兩種模式都有：Alt+左鍵視角切片（沿下刀的地方長一圈面）、右鍵**刀子**（Enter 沿線切開網格）、Ctrl+Shift 標記刪除、
@@ -92,9 +92,9 @@ Reset All Keys 全部還原。上方面板一律顯示這裡設定的按鍵。
 | Shift 停在網格邊界旁 | 旁邊有既有的點時，綠色預覽接到那些點的面；離邊遠、旁邊也沒有點的空白處不會憑空長面（那裡是平滑筆刷） |
 | Shift 停在既有的面上 | **白色平滑**：白圈，Shift + 左鍵拖曳平滑內部（邊界不動） |
 | 在網格外按下 Shift | **黃色平滑**：黃圈，邊界一起平滑（沿著邊界順，比 115° 還尖的角不動；邊界不會越刷越往內縮）。**按下 Shift 的那一刻就鎖定**，不用先按左鍵；網格繞到模型背面時，背面那些被高模擋住的面不算「在網格上」；就算按在邊界的邊外面幾 px 也一樣（離邊 2px 內算按在邊上）。Shift 按著不放就一直是黃色平滑，移到邊上、點旁邊也不會跳出抓邊 / 補面；放開 Shift 才解除。唯一的例外是幾個點之間（有綠色補面預覽）照樣補面 |
-| Shift + 左鍵點邊界的邊 | **選取**那條邊（橘色）；再點一次取消；一條一條點就一直加選。**不按 Shift 點邊、雙擊邊都不會選取，只會移動**（沒拖就什麼都不變）。只選得到邊界的邊（只有一邊有面），只點一下不會長面。最後點的那條是下一次雙擊的起點 |
-| Shift + 雙擊邊界的邊 | **像 Maya**：雙擊**沒選的**邊 → 從最後點的那條到這條，**中間那段全部選起來**（連續雙擊就一段一段接下去）；雙擊**已選的**邊 → 最後點的那條到這條之間**全部取消**；在**同一條**邊上點一下再雙擊（或還沒點過）→ 順著佈線選**一整圈**。怎麼走看下方面板選的走法（下一列） |
-| 左鍵拖曳已選的邊（不按 Shift） | 選起來的邊一起移動，和拖點一樣會吸附、合併 |
+| Shift + 左鍵點邊界的邊 | **選取**那條邊（橘色）；再點一次取消；一條一條點就一直加選。**只有按住 Shift 才會選取；不按 Shift 點一下（沒拖）任何地方 = 取消全部選取**（點邊、點面、點空白處、點模型外都一樣，點在表面上照樣加一個點；Ctrl+Z 點和選取一起回來）。只選得到邊界的邊（只有一邊有面），只點一下不會長面。最後點的那條是下一次雙擊的起點 |
+| Shift + 雙擊邊界的邊 | **像 Maya**。起點 = 上一條 Shift 點 / 雙擊選起來、**現在還選著**的邊。雙擊**沒選的**邊：有起點 → 從起點到這條**中間那段全部選起來**（連續雙擊就一段一段接下去）；沒有起點 → 順著佈線選**一整條**。雙擊**已選的**邊：有起點 → 起點到這條之間**已選的全部取消**；沒有起點 → 這條所在的**一整條全部取消**（所以同一條雙擊兩次 = 選起來再取消）。起點和這條不在同一條佈線上時，當作沒有起點。怎麼走看選取按鈕選的走法（下面兩列） |
+| 左鍵拖曳已選的邊（不按 Shift） | 選起來的邊一起移動，和拖點一樣會吸附、合併；選取還在 |
 | 選取按鈕 | 有選邊時出現在**最後選的那條邊旁邊**（和 Free / Precise 一樣的按鈕）：**已選幾條**（一整圈時加 `closed loop`）和兩個按鈕：**Follow Flow**（照四邊形的佈線走，碰到轉角就停，像 Maya 的 edge loop）、**Whole Border**（沿著連在一起的邊界一路走，佈線亂的地方也選得到）。剛雙擊完就換的話，用新走法重選那一次；之後自己又點過就只換之後的走法。選的走法會記住 |
 | Shift + 拖曳已選的邊 | 選了 2 條以上時，**選的邊一起往外擠出**（圖一那種）：跟著游標一排一排長出去，每排都貼著表面；拖曳中滾輪改排距；放開左鍵才建，Esc / 右鍵取消。**拖到別條邊界附近**時會檢查那條邊界夠不夠長：夠就從 Free 預覽變成 **Precise 預覽**（直接畫出接上去的結果，兩端各用選的邊數接上），放開就接起來；不夠的話（例如只有 2 條邊、或碰到轉角）狀態列寫「that border can't take them」，維持 Free。選一整圈拖到另一圈 → 接成一段管子（兩圈段數不同時差偶數才行） |
 | Enter（選了一整圈封閉的邊） | **填洞**：預覽用橘色畫出填法，Enter 建。照洞的形狀選填法（圓的：外圈一圈 quad + 中間格子；長的 / 淚滴形：切成 4 段當四邊形填），每個點沿高模法線投影，**貼著表面的曲率**。邊數是奇數時沒辦法全用 quad，狀態列會寫出來。選的是一塊網格的**外框**（面在圈裡面，不是洞）不會填，狀態列寫 `not a hole` |
@@ -232,7 +232,7 @@ Precise 的曲線：
 
 ### 背景 Blender 5.2（隔離的使用者資料夾）
 
-模擬滑鼠事件（假視角）跑的自動測試，19 組共 456 項全部通過：
+模擬滑鼠事件（假視角）跑的自動測試，19 組共 471 項全部通過：
 
 | 測試 | 內容 |
 |---|---|
@@ -252,7 +252,7 @@ Precise 的曲線：
 | 點模式選邊、擠出、填洞（球面） | Shift 停在邊界的邊上會亮；Shift+點 → 選取（不長面）、再點一條加選、點已選的取消；Shift+雙擊第 5 條 → 和最近的已選邊之間全選（4 條）。拖 4 條已選的邊 → Free 預覽 2 排、拖曳中不建，放開 → 8 個 quad、朝外、貼在表面、一個復原步驟、選取清掉；Ctrl+Z → 面拿掉、選取回來。拖到下面那塊的上緣 → Precise（接 4 條邊），放開 → 4 排 × 4 個 quad，兩邊的邊界都沒有多出點，下面那塊有 4 條邊變成內部邊。拖到只有 2 條直邊的小塊 → 「can't take」、維持 Free；Esc 取消、不建。Esc 清掉選取。中間挖 2×2 的洞 → Shift+雙擊：Follow Flow 停在洞的轉角（一邊 2 條），按面板的 Whole Border → 重選成整圈 8 條（按鈕不會多加點）、預覽 4 個 quad、Enter 填，只剩外框；16 段的圓洞 → 32 個 quad 貼在球面上；15 段 → 奇數、不填 |
 | 面模式 bridge、填洞（圓柱、球面） | 兩次切片長出的兩圈（各 31 段）之間畫一條線 → bridge 預覽 31 × 12 個 quad，Enter 建，只剩兩圈外緣、沒有非流形、貼在圓柱上，導引線用掉，Ctrl+Z 還原；31 vs 27 段 → 中間轉接、全是 quad；31 vs 30 → 紅線、狀態列寫「odd difference」、Enter 不建。點模式雙擊選上面那圈的下緣（31 條）拖到下面那圈 → Precise 整圈，放開接成管子。球面上一圈面圍出的扁洞：點洞裡 → 填洞預覽，再點 → 取消；畫一圈圈起來 → 也標起來、不留導引線；Enter → 只剩外框、全是 quad；Ctrl+Z 洞和標記都回來；點網格外面不會標；存檔再讀回標記還在 |
 | Retopo Mode（介面） | 註冊後標題列的 draw 包起來、反註冊還原、重新註冊不會包兩次；模式下拉選單換成有外框的下拉按鈕（`prop_with_menu`，和 Blender 原本的一樣），按下去是我們的選單；關著時顯示 Object Mode、開著時顯示 Retopo Mode，其他選單、屬性照轉；選單開著時列出離開並切到 Object / Edit / Sculpt…，關著時是 Blender 的模式清單 + Retopo Mode；側邊欄第一個是 Retopo Mode 開關，Source 欄位在 Point / Face 下面，等待中欄位變紅、提示從 Outliner 拖進來；欄位只收 mesh、不收 retopo 物件，放進 retopo 物件會換成它的高模；新的 retopo 物件放進綠色的 Paintopo collection（被拿掉會再掛回場景），再進來沿用同一個物件 |
-| Maya 雙擊選取、吸附（球面） | 7×3 的一塊：Shift+點第 2 條、Shift+雙擊第 5 條 → 中間 4 條；再雙擊第 6 條 → 接著選到 5 條；雙擊已選的第 3 條 → 取消回到 1 條；同一條點一下再雙擊 → Follow Flow 選下緣一整排 6 條（停在轉角）、狀態列有數量和走法；面板按 Whole Border → 重選成整圈 18 條（按鈕不會多加點）；這圈是外框 → 不預覽填洞、Enter 不建；切回 Follow Flow → 6 條、記住選擇。跨過轉角雙擊：Follow Flow 選那一邊的整排、Whole Border 選繞過轉角的那段；自己又點過之後換走法只影響下一次；沒有選取時沒有面板。拖點：離得遠跟著游標、靠近吸過去（完全重疊）、1.25 倍還吸著、2 倍放開；吸住時放開 → 合併，沒吸住 → 不合併 |
+| Maya 雙擊選取、吸附（球面） | 7×3 的一塊：Shift+點第 2 條、Shift+雙擊第 5 條 → 中間 4 條；再雙擊第 6 條 → 接著選到 5 條；雙擊已選的第 3 條 → 取消回到 1 條；單獨雙擊一條 → Follow Flow 選下緣一整排 6 條（停在轉角）、狀態列有數量和走法；面板按 Whole Border → 重選成整圈 18 條（按鈕不會多加點）；這圈是外框 → 不預覽填洞、Enter 不建；切回 Follow Flow → 6 條、記住選擇。跨過轉角雙擊：Follow Flow 選那一邊的整排、Whole Border 選繞過轉角的那段；自己又點過之後換走法只影響下一次；沒有選取時沒有面板。Shift+雙擊的規則：Shift 點 a、Shift 雙擊 d → abcd；單獨雙擊 → 一整條；再雙擊同一條 → 整條取消；兩條線都選起來後雙擊第一條上已選的邊 → 只取消那一條線；雙擊 b 選整條、再雙擊已選的 d → 取消 b～d；不按 Shift 點選著的邊（不會移動）、點空白表面（照樣加點，Ctrl+Z 點和選取一起回來）、點面、點模型外 → 全部取消；不按 Shift 拖選著的邊 → 一起移動、選取還在；Shift 點一條只切換那一條；按選取按鈕不會取消選取。拖點：離得遠跟著游標、靠近吸過去（完全重疊）、1.25 倍還吸著、2 倍放開；吸住時放開 → 合併，沒吸住 → 不合併 |
 | 刀子、面模式切片 / 刪除 / 刪節點、按鍵表（球面） | 點模式右鍵兩下橫切 4×4 → 預覽 4 刀、還沒切，Enter → 4 個 quad 變 8 個、沒有非流形，Ctrl+Z 還原；右鍵拖一條線 = 兩點；Esc 取消；刀線停在面中間 → 只切經過的面、不留懸空的點；角到角經過格點 → 切成 8 個三角形、沒有新點；斜切不經過格點 → 6 刀、7 個切點都在線上（最多偏 0.02px）；擦過格點 → 經過那 3 個點、沒有多出來的點。面模式：右鍵 = 刀子、Enter 切；Alt+左鍵切片（滾輪變密、放開長一圈、Esc 取消）；Ctrl+Shift 拖過 2 個面 → 放開才刪、Ctrl+Z 還原；Ctrl+右鍵刪接兩條線的節點 → 接成一條、Ctrl+Z 還原，T 字的節點 → 三條一起刪。偏好設定的按鍵表有 Tab、Point mode、Face mode，滑鼠的動作才有 Drag 按鈕 |
 | 改按鍵、移動邊 / 面、提示面板、背面剔除（球面） | 預設按鍵不變；刀子改 K、切片改 Shift+Alt 拖曳、Point 的 Shift 改 Alt（停著就預覽補面）、離開改 Q、取消改 X、右鍵點 = 刀子 / 右鍵拖 = 切片、Alt+滾輪改筆刷，都照新的按鍵動作，舊的按鍵不再作用；重複的按鍵標出來；還原一個 / 全部。雙擊判斷：三連擊不會變成兩次雙擊。不按 Shift 點、雙擊邊界的邊 → 選取不變、不移動、不加點；Shift+雙擊 → 一整圈 6 條，按 Whole Border → 18 條；按鈕在最後選的邊旁邊，改過按鍵照樣按得到。拖邊 / 拖面 → 那幾個點一起移動、一個復原步驟；點一下面什麼都不變；Shift 選好上緣 6 條後拖其中一條 → 7 個點一起移動；邊拖到別條邊上 → 兩個點合併。提示面板：拖把手移動、不會拖出視窗、雙擊回原位；拖縮放把手 → 140%（寬度變大、中心不動），Esc 還原，最多 200% / 最少 50%，雙擊回 100%。B 切換視窗的背面剔除和 retopo 材質。背面剔除開著：背對鏡頭的面和它的點停上去都不會亮、點下去在表面加一個點；正面的邊照樣選得到；關掉又選得到 |
 
@@ -261,7 +261,7 @@ Precise 的曲線：
 **1.1.0（裝好的 `paintopo-1.1.0.zip`，視窗 2800×1600、介面縮放 2，真的畫面截圖）**：
 
 - 進入 Retopo Mode → 標題列是有外框的 `Retopo Mode ⌄` 下拉按鈕（Object / Edit Mode 時也一樣有外框）。
-- 點模式 7×3 的一塊：Shift+點第 2 條、Shift+雙擊第 6 條 → 5 條，下方面板大字 5、Follow Flow 亮；同一條再雙擊 → 下緣整排 7 條；
+- 點模式 7×3 的一塊：Shift+點第 2 條、Shift+雙擊第 6 條 → 5 條，選取按鈕顯示 5、Follow Flow 亮；單獨雙擊一條 → 下緣整排 7 條；
   按 Whole Border → 整圈 20 條、`closed loop`，是外框所以不預覽填洞（修好：之前會把面填在原本的面上）；Esc 清掉選取、工具還在。
 - 拖左下角的點到旁邊的點 → 黃圈 + `merge`，放開合併（33 → 32 點），Ctrl+Z 還原。
 - 右鍵兩點斜切過整塊 → 預覽 6 刀，Enter → 21 → 27 面，切口沿著畫的線（修好：之前離頂點 5px 內就吸到頂點，切口變鋸齒）；狀態列 `knife cut 6 face(s)`。
@@ -270,6 +270,9 @@ Precise 的曲線：
 - Preferences > Add-ons > Paintopo 展開 → 按鍵表（General / Point mode / Face mode），只有滑鼠的動作有 Drag 按鈕（切片、Face 的 Ctrl 拖曳預設按下），Reset All Keys、Hint Panel Size、Reset Hint Panel。
 - 上方面板換成鍵帽 / 滑鼠圖示；拖把手移到別處；縮放 70% / 130%，游標停在縮放把手上變綠。
 - 點模式 Shift+雙擊 → 一整圈，按鈕出現在最後選的邊旁邊；Whole Border → 20 條。拖一條邊靠近別的點 → 兩個點吸過去合併（36 → 34 點）；拖一個面 → 四個點一起移動。
+- Shift+雙擊的規則（走完整的 operator，按住 Shift 時夾著鍵盤自動重複的事件；一次是 Blender 標的雙擊、一次是自己用時間判斷的雙擊）：
+  Shift 點 a、Shift 雙擊 d → abcd；不按 Shift 點空白處 → 全部取消；單獨 Shift 雙擊 b → 整條 7 條；再 Shift 雙擊已選的 d → 剩 a 和 efg；
+  Shift 雙擊已選的 f → 整條取消；同一條雙擊兩次 → 選起來再取消；不按 Shift 點選著的邊、點模型外 → 全部取消；不按 Shift 拖選著的邊 → 一起移動、選取還在。
 - 側邊欄的 Backface Culling 按鈕：關 / 開差 5 萬多個像素（背面變線框）。薄的模型（像耳朵）背面的大面：關著時游標停上去會亮；開著時不亮，點下去在正面加點。
 
 以下是之前版本的紀錄（當時 Tab 是 Free / Precise 切換、Esc / 右鍵會離開工具）：
@@ -309,9 +312,9 @@ Alt+左鍵直直畫過額頭的網格和剛拉的那條面 → 預覽 1 圈、96
   新建的 retopo 物件一律放進綠色的 Paintopo collection。
 - 標題列的模式選單是有外框的下拉按鈕（和 Blender 原本的一樣）。
 - **Tab 離開 Retopo Mode**；Esc、右鍵都不會離開（Esc 取消、右鍵是刀子）。Free / Precise 只用按鈕切換。
-- 點模式 Shift 選邊界的邊：點一下加選 / 取消；**Shift+雙擊像 Maya**：選一段、取消一段、同一條雙擊選一整圈；
+- 點模式 Shift 選邊界的邊：點一下加選 / 取消；**Shift+雙擊像 Maya**：選一段、取消一段、單獨雙擊選 / 取消一整條；
   最後選的邊旁邊顯示已選幾條，兩種走法 **Follow Flow**（照佈線、轉角停）/ **Whole Border**（所有連著的邊界）。
-  **只有按住 Shift 才會選取**；不按 Shift 點邊只會移動。
+  **只有按住 Shift 才會選取**；不按 Shift 點一下任何地方 = 取消全部選取。
   選 2 條以上一起擠出，拖到別條邊界附近時檢查邊夠不夠，夠就從 Free 預覽變成 Precise 預覽（接上去的結果），放開左鍵才建。
 - 點模式拖點靠近別的點會吸過去（黃圈 + merge），放開合併；**邊、面也可以拖**，和拖點一樣（選起來的邊一起移動）。
 - **背面剔除**：側邊欄按鈕或 B 鍵；開著時背對鏡頭的面只剩線框，而且選不到（點下去在正面加點）。
@@ -453,9 +456,9 @@ and Reset Hint Panel.
 | Shift on a border edge, then drag | The edge turns yellow; drag out to grow a strip along it. On release, **Free / Precise** buttons appear (Precise = an editable curve, the default). Drag onto another border edge to join it |
 | Shift on a face | **White smooth**: the border stays put |
 | Shift pressed off the mesh | **Yellow smooth**: the border is smoothed too; locked until Shift is released |
-| Shift+click a border edge | Select / deselect it (orange). The last clicked edge is where the next double-click starts. **Without Shift a click or double-click never selects**; it only moves |
-| LMB drag a selected edge (no Shift) | Moves every selected edge together, snapping and merging like a point |
-| Shift+double-click a border edge | Like Maya: an **unselected** edge selects the span from the last clicked edge (keep double-clicking to extend); a **selected** edge deselects that span; the **same** edge again (or nothing clicked yet) selects the whole loop |
+| Shift+click a border edge | Select / deselect it (orange). **Only Shift selects. A plain click (no Shift, no drag) anywhere clears the whole selection**: on an edge, a face, empty surface or off the model (on the surface it still adds a point; Ctrl+Z brings both back) |
+| LMB drag a selected edge (no Shift) | Moves every selected edge together, snapping and merging like a point; the selection stays |
+| Shift+double-click a border edge | Like Maya. The start is the last edge you Shift-clicked or double-clicked that is **still selected**. On an **unselected** edge: with a start, select the span from it (keep double-clicking to extend); without one, select the whole line. On a **selected** edge: with a start, deselect the span back to it; without one, deselect that whole line (so double-clicking the same edge twice selects, then deselects it). A start on a different line counts as no start |
 | Selection buttons (next to the last selected edge) | Show how many edges are selected (`closed loop` when they form one) and switches the walk: **Follow Flow** follows the quads and stops at corners (Maya edge loop); **Whole Border** walks every connected border edge, for messy topology. Switching right after a double-click redoes it with the new walk; the choice is remembered |
 | Shift+drag selected edges | Extrude them together; near another border with enough edges it turns into a Precise join. A whole ring dragged onto another ring makes a tube |
 | Enter with a closed loop selected | Fill the hole, following the surface curvature. A patch's outer border is not a hole and is not filled; odd edge counts can't be all quads |
@@ -519,7 +522,7 @@ quad size. Release builds, Esc cancels.
 
 ### Tests
 
-19 background suites (456 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
+19 background suites (471 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
 Blender window with screenshots. The detailed logs are in the Chinese section (測試結果).
 
 ### Changes in 1.1.0
@@ -527,8 +530,8 @@ Blender window with screenshots. The detailed logs are in the Chinese section (�
 - **Retopo Mode**: a toggle at the top of the sidebar and an entry in the viewport's mode dropdown (a boxed dropdown,
   like Blender's own), a Source field, and a green Paintopo collection for new retopo objects.
 - **Tab leaves Retopo Mode**; Esc and right-click no longer leave. Free / Precise switch with their buttons only.
-- Maya-style Shift+double-click selection (span, unspan, whole loop) with **Follow Flow / Whole Border** buttons and the
-  selected edge count next to the last selected edge. Only Shift selects; a plain click on an edge just moves it.
+- Maya-style Shift+double-click selection (span, unspan, whole line on / off) with **Follow Flow / Whole Border** buttons and the
+  selected edge count next to the last selected edge. Only Shift selects; a plain click anywhere clears the selection.
 - Extrude selected border edges together, join them to another border, or press Enter to fill a selected closed loop.
 - Dragging a vertex, edge or face moves it; it snaps onto nearby vertices and merges on release.
 - **Backface culling** (sidebar button or B): back faces turn wireframe and can't be picked.

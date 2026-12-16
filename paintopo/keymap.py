@@ -62,7 +62,7 @@ ACTIONS = (
            "Point: brush size (strip density while editing a strip) / Face: density"),
     # ---- 點模式
     Action("p_main", 'tool', 'POINT', B('LEFTMOUSE'),
-           "Add a point; drag a point, edge or face = move it"),
+           "Add a point / clear the edge selection; drag a point, edge or face = move it"),
     Action("p_shift", 'tool', 'POINT', B('LEFTMOUSE', shift=True),
            "Fill quad, grow a strip, select border edges, smooth"),
     Action("p_ctrl", 'tool', 'POINT', B('LEFTMOUSE', ctrl=True), "Insert an edge loop"),

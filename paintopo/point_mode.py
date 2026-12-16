@@ -53,7 +53,7 @@ MODKEYS = {'LEFT_SHIFT', 'RIGHT_SHIFT', 'LEFT_CTRL', 'RIGHT_CTRL'}
 
 # 上方提示介面的按鍵說明：(spec, 說明)；spec 見 keymap.spec_tokens（按鍵跟著偏好設定變）
 HINTS = [  # 排成兩欄：左邊左鍵、Ctrl、切片、刀子，右邊 Shift
-    (('act', 'p_main', 'click'), "add a point"),
+    (('act', 'p_main', 'click'), "add a point; clears the edge selection"),
     (('act', 'p_main', 'drag'), "move a point / edge / face (onto a point = merge)"),
     (('act', 'p_ctrl', 'click'), "insert an edge loop"),
     (('act', 'mark', 'click'), "mark, release = delete (drag = more)"),
@@ -62,7 +62,7 @@ HINTS = [  # 排成兩欄：左邊左鍵、Ctrl、切片、刀子，右邊 Shift
     (('act', 'p_shift', 'hold'), "preview: green quad / border edge / smooth brush"),
     (('act', 'p_shift', 'click'), "build the green quad; border edge = select"),
     (('act', 'p_shift', 'drag'), "border edge = grow a strip; selected = extrude"),
-    (('act', 'p_shift', 'double'), "border edge: span / unspan / whole loop"),
+    (('act', 'p_shift', 'double'), "border edge: span / whole line (selected = deselect)"),
     (('act', 'wheel_shift'), "brush size"),
 ]
 HINTS_EDIT = [
@@ -292,6 +292,7 @@ class PointTool(MeshPick):
         self.sel_mode = _sel_mode[0]  # Shift+雙擊順著走的走法："flow" / "border"
         self._anchor = None     # 最後點的那條邊：Shift+雙擊從這條算到雙擊的那條
         self._prev_anchor = None  # 點那一下之前的 anchor（雙擊的第一下要還原）
+        self._plain_click = None  # 不按修飾鍵按下左鍵的位置：放開時沒拖 = 點一下，清掉選取
         self._last_op = None    # 最後一次 Shift+雙擊：換走法時用新的走法重做
         self.knife = Knife(ctx)
 
@@ -845,11 +846,12 @@ class PointTool(MeshPick):
         self._fill_cache = None
 
     def _double_click(self, e):
-        """Shift+雙擊 e（像 Maya）：
-          e 沒選          → 選起 anchor（上一條點的邊）到 e 之間的整段
-          e 已經選了      → 取消 anchor 到 e 之間的整段
-          e 就是 anchor（或沒有 anchor）→ 順著佈線選一整圈
-        anchor 和 e 不在同一條佈線 / 邊界上時，選 e 那一整圈。走法看 sel_mode。
+        """Shift+雙擊 e（像 Maya）。anchor = 上一條 Shift 點 / 雙擊選起來、現在還選著的邊：
+          e 沒選，有 anchor   → 選起 anchor 到 e 之間的整段
+          e 沒選，沒有 anchor → 選起 e 那一整條
+          e 已經選了，有 anchor   → anchor 到 e 之間已選的全部取消
+          e 已經選了，沒有 anchor → e 那一整條全部取消
+        anchor 是 e 自己、已經取消選取，或和 e 不在同一條佈線 / 邊界上，都算沒有 anchor。走法看 sel_mode。
         """
         lc, self._last_click = self._last_click, None
         if lc is not None and lc[0] == e:
@@ -861,12 +863,13 @@ class PointTool(MeshPick):
                 self.sel.append(e)
             self._anchor = self._prev_anchor
         a = self._anchor
-        if a is not None and (not a.is_valid or len(a.link_faces) > 1 or a not in self.sel):
+        if a is not None and (a == e or not a.is_valid or len(a.link_faces) > 1 or a not in self.sel):
             a = None  # 上一條點的邊已經取消選取（或 Esc 清掉了）：不從它開始選一段
         op = {"target": e, "anchor": a, "before": list(self._sel_edges())}
         self._run_sel_op(op)
         self._last_op = op
-        self._prev_anchor, self._anchor = self._anchor, e
+        # 選起來的話下一次從 e 接下去；取消的話沒有 anchor（e 已經不在選取裡）
+        self._prev_anchor, self._anchor = self._anchor, (e if op["add"] else None)
 
     # ------------------------------------------------------------------ 左鍵拖邊 / 面（和拖點一樣）
 
@@ -994,12 +997,9 @@ class PointTool(MeshPick):
         """照 op（雙擊的那條、anchor、雙擊前的選取）和目前的走法算出新的選取。"""
         e, a = op["target"], op["anchor"]
         sel = [x for x in op["before"] if x.is_valid]
-        if a is None or a == e:
-            edges, add, kind = self._sel_whole(e), True, "loop"
-        else:
-            path = self._sel_path(a, e)
-            edges, kind = (self._sel_whole(e), "loop") if path is None else (path, "span")
-            add = e not in sel
+        add = e not in sel  # 雙擊沒選的 = 選；雙擊已選的 = 取消
+        path = self._sel_path(a, e) if a is not None and a.is_valid and a != e else None
+        edges, kind = (self._sel_whole(e), "loop") if path is None else (path, "span")
         if add:
             have = set(sel)
             sel += [x for x in edges if x not in have]
@@ -1107,13 +1107,16 @@ class PointTool(MeshPick):
         if self.knife.active:
             self.knife.clear()
             return True
-        if self._sel_edges():
-            self.sel = []
-            self._fill_cache = None
-            self._last_click = None
-            self._anchor = self._prev_anchor = self._last_op = None
-            return True
-        return False
+        return self._clear_sel()
+
+    def _clear_sel(self):
+        """清掉選取的邊（Esc、不按 Shift 點一下）；本來就沒選回傳 False。"""
+        had = bool(self._sel_edges())
+        self.sel = []
+        self._fill_cache = None
+        self._last_click = None
+        self._anchor = self._prev_anchor = self._last_op = None
+        return had
 
     def on_rmb(self, co):
         """右鍵（沒在拖、沒按修飾鍵）：刀子加一個點。右鍵不會離開工具。"""
@@ -1437,6 +1440,16 @@ class PointTool(MeshPick):
     # ------------------------------------------------------------------ 事件
 
     def on_event(self, event, co):
+        if event.type == 'LEFTMOUSE':
+            plain, self._plain_click = self._plain_click, None
+            r = self._on_event(event, co)
+            if (event.value == 'RELEASE' and plain is not None and co is not None
+                    and (co - plain).length < self.ctx.view.px(CLICK_PX)):
+                self._clear_sel()  # 不按 Shift 點一下（沒拖）任何地方 = 取消全部選取
+            return r
+        return self._on_event(event, co)
+
+    def _on_event(self, event, co):
         t, v = event.type, event.value
         ctx = self.ctx
         rm = self.rm
@@ -1510,6 +1523,7 @@ class PointTool(MeshPick):
                 self.edit_hover = None
                 self._drop_choice()
                 if not (shift or ctrl):
+                    self._plain_click = co.copy()
                     self._update_hover(co, shift, ctrl)
                     return True
             if shift and ctrl:
@@ -1560,6 +1574,7 @@ class PointTool(MeshPick):
                     self._relax(co)
                 self.hover = None
             else:
+                self._plain_click = co.copy()  # 放開時沒拖 = 點一下：清掉選取（on_event）
                 tgt = self._move_target(co)
                 kind = tgt["kind"] if tgt is not None else None
                 if kind in ("medge", "mface"):  # 不按 Shift：只移動，不選取
@@ -1570,7 +1585,7 @@ class PointTool(MeshPick):
                 if vert is None:
                     hit = ctx.view.hit(ctx.surface, co)
                     if hit is None:
-                        ctx.undo()
+                        ctx.drop_undo()  # 點在模型外：什麼都沒改（只取消選取，見 on_event）
                         return True
                     vert = rm.new_vert(hit[0])
                     rm.changed()
