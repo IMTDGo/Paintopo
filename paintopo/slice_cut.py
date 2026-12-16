@@ -1,4 +1,4 @@
-"""點模式的視角切片（Alt+左鍵拖曳）：沿著畫的那條線、朝攝影機看的方向切過高模，在下刀的地方長一圈面。
+"""視角切片（點模式、面模式的 Alt+左鍵拖曳）：沿著畫的那條線、朝攝影機看的方向切過高模，在下刀的地方長一圈面。
 
 畫一條線 a→b，切面 = 包含 a、b 兩條視線的平面（透視：過眼睛的扇形；正交：沿著看的方向）。
   - 切面和高模的交線一整圈（繞到背面接回來）；高模有開口的話是一段，到開口為止
@@ -256,3 +256,137 @@ def apply(rm, pl, surface):
                 n += 1
     rm.changed()
     return n
+
+
+# ---------------------------------------------------------------------------
+# 拖曳手勢（點模式、面模式共用）：Alt+左鍵按下 → 拖 → 放開建立；滾輪調密度；Esc / 右鍵取消
+# 狀態放在一個 dict：{"kind": "slice", "a", "b", "plan", "plane", "front", "back", "front_pts"}
+# ---------------------------------------------------------------------------
+
+SLICE_MIN_PX = 8.0     # 拖曳短於這個長度不切
+
+
+def gesture_begin(co):
+    return {"kind": "slice", "a": co.copy(), "b": co.copy(), "plan": None, "plane": None}
+
+
+def gesture_update(ctx, dr, scale, co=None):
+    """游標移到 co（None = 只重算，例如滾輪調了密度）。scale：quad 大小的倍率。"""
+    if co is not None:
+        dr["b"] = co.copy()
+    a, b = dr["a"], dr["b"]
+    if (b - a).length < ctx.view.px(SLICE_MIN_PX):
+        dr["plan"] = dr["plane"] = None
+        return
+    dr["plane"] = plane_from_line(ctx.view, a, b)
+    if dr["plane"] is None:
+        dr["plan"] = None
+        return
+    # 線底下打到高模的點：決定圍哪幾圈
+    n = max(2, int((b - a).length / ctx.view.px(4.0)) + 1)
+    picks = []
+    for k in range(n + 1):
+        hit = ctx.view.hit(ctx.surface, a.lerp(b, k / n))
+        if hit is not None:
+            picks.append(hit[0])
+    dr["plan"] = plan(ctx.surface, dr["plane"][0], dr["plane"][1], picks, ctx.quad_size * scale)
+    pl = dr["plan"]
+    if pl is None:
+        return
+    # 背面（被高模擋住）的邊畫淡一點
+    view, surf, tol = ctx.view, ctx.surface, ctx.tol
+    seen_pt = {}
+
+    def vis(q):
+        k = (round(q.x, 7), round(q.y, 7), round(q.z, 7))
+        if k not in seen_pt:
+            seen_pt[k] = view.visible(q, surf, tol)
+        return seen_pt[k]
+
+    front, back = [], []
+    segs = pl.segments
+    for i in range(0, len(segs), 2):
+        (front if vis(segs[i]) and vis(segs[i + 1]) else back).extend((segs[i], segs[i + 1]))
+    dr["front"], dr["back"] = front, back
+    dr["front_pts"] = [q for q in pl.points if vis(q)]
+
+
+def gesture_wheel(scale, up):
+    """滾輪：點的間距（往上 = 密）。回傳新的倍率。"""
+    return min(8.0, max(0.125, scale * (0.85 if up else 1 / 0.85)))
+
+
+def gesture_status(ctx, dr, scale):
+    pl = dr["plan"]
+    if pl is None:
+        return "slice | draw a line across the model | Esc to cancel"
+    rings = f"{len(pl.loops)} rings" if len(pl.loops) > 1 else "1 ring"
+    return (f"slice | {rings}, {pl.faces} faces | quad size {ctx.quad_size * scale:.3g} (wheel)"
+            f" | release to add, Esc to cancel")
+
+
+def gesture_draw(p, dr):
+    """3D：黃線 = 要長的那圈面（模型背面那段淡一點）；白點 = 點。"""
+    from .draw import COLOR_HOVER, COLOR_LOOP
+    if dr["plan"] is None:
+        return
+    p.lines(dr.get("back", []), (COLOR_LOOP[0], COLOR_LOOP[1], COLOR_LOOP[2], 0.3), 2.0)
+    p.lines(dr.get("front", []), COLOR_LOOP, 3.0)
+    p.points(dr.get("front_pts", []), COLOR_HOVER, 6.0)
+
+
+def gesture_draw_2d(p, ctx, dr):
+    """2D：畫的那條線（白）、往兩邊延長的淡線 = 切面在螢幕上的位置、游標旁的面數。"""
+    a, b = dr["a"], dr["b"]
+    if (b - a).length >= 1.0:
+        d = (b - a).normalized() * (ctx.view.region.width + ctx.view.region.height)
+        p.lines([a - d, a, b, b + d], (1.0, 1.0, 1.0, 0.25), 1.0)
+    p.lines([a, b], (1.0, 1.0, 1.0, 0.95), 2.0)
+    p.points([a, b], (1.0, 1.0, 1.0, 0.95), 6.0)
+    _draw_badge(p, ctx, dr)
+
+
+def _draw_badge(p, ctx, dr):
+    """游標旁邊大大的顯示這圈有幾個面（滾輪調的時候一眼看得到）。"""
+    pl = dr["plan"]
+    if pl is None:
+        return
+    from . import draw
+    blf = draw.blf
+    sc = ctx.view.scale
+    region = ctx.view.region
+    num = str(pl.faces)
+    label = "faces" if len(pl.loops) == 1 else f"faces, {len(pl.loops)} rings"
+    tip = "wheel: more / fewer"
+    try:
+        blf.size(0, 26.0 * sc)
+        nw, _nh = blf.dimensions(0, num)
+        blf.size(0, 12.0 * sc)
+        lw = blf.dimensions(0, label)[0]
+        blf.size(0, 10.0 * sc)
+        tw = blf.dimensions(0, tip)[0]
+    except Exception:
+        return
+    pad = 8.0 * sc
+    w = max(nw + 6.0 * sc + lw, tw) + 2 * pad
+    h = 26.0 * sc + 14.0 * sc + 2 * pad
+    b = dr["b"]
+    x0 = min(max(b.x + 22.0 * sc, 4.0 * sc), region.width - w - 4.0 * sc)
+    y0 = min(max(b.y + 14.0 * sc, 4.0 * sc), region.height - h - 4.0 * sc)
+    x1, y1 = x0 + w, y0 + h
+    p.rect(x0, y0, x1, y1, (0.06, 0.06, 0.06, 0.88))
+    p.lines([(x0, y0), (x1, y0), (x1, y0), (x1, y1), (x1, y1), (x0, y1), (x0, y1), (x0, y0)],
+            draw.COLOR_LOOP, 1.5)
+    ty = y1 - pad - 20.0 * sc
+    blf.size(0, 26.0 * sc)
+    blf.color(0, *draw.COLOR_LOOP)
+    blf.position(0, x0 + pad, ty, 0)
+    blf.draw(0, num)
+    blf.size(0, 12.0 * sc)
+    blf.color(0, 1.0, 1.0, 1.0, 0.95)
+    blf.position(0, x0 + pad + nw + 6.0 * sc, ty, 0)
+    blf.draw(0, label)
+    blf.size(0, 10.0 * sc)
+    blf.color(0, 0.7, 0.7, 0.7, 1.0)
+    blf.position(0, x0 + pad, y0 + pad, 0)
+    blf.draw(0, tip)

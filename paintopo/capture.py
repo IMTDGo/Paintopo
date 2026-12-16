@@ -38,6 +38,12 @@ class View:
         o, d = self.ray(co)
         return surface.ray_cast(o, d)
 
+    def eye_forward(self):
+        """(相機位置, 視線方向)；正交視角的相機位置是 None（視線方向處處一樣）。"""
+        vi = self.rv3d.view_matrix.inverted()
+        fwd = -(vi.to_3x3() @ Vector((0.0, 0.0, 1.0)))
+        return (vi.translation.copy() if self.rv3d.is_perspective else None), fwd.normalized()
+
     def key(self):
         m = self.rv3d.perspective_matrix
         return (self.region.width, self.region.height,

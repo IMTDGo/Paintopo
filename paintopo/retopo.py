@@ -3,6 +3,7 @@
 - 每次修改後 changed() 寫回物件，視窗立刻看得到。
 - snapshot() / restore() 給工具內的 Ctrl+Z 用。
 - screen() 快取每個頂點的螢幕座標與是否被高模擋住（視角或網格變了才重算）。
+- cull = True（背面剔除開著）：背對相機的面選不到，只在這種面上的點也當成看不到。
 """
 
 import bmesh
@@ -24,6 +25,9 @@ class RetopoMesh:
         self._bvh = None
         self._screen = None
         self._screen_key = None
+        self._front = None
+        self._front_key = None
+        self.cull = False
         self._lookup()
 
     # ------------------------------------------------------------------ 基本
@@ -79,9 +83,28 @@ class RetopoMesh:
 
     # ------------------------------------------------------------------ 查詢
 
-    def screen(self, view, surface, tol):
-        """每個頂點的螢幕座標（看不到的是 None），依 bm.verts 的 index。"""
+    def front_faces(self, view):
+        """面向相機的面（index 的集合），視角或網格變了才重算。"""
         key = (self.version, view.key())
+        if key != self._front_key:
+            eye, fwd = view.eye_forward()
+            nm = self.imw3.transposed()
+            front = set()
+            for f in self.bm.faces:
+                n = nm @ f.normal
+                d = (self.mw @ f.calc_center_median() - eye) if eye is not None else fwd
+                if n.dot(d) < 0.0:
+                    front.add(f.index)
+            self._front, self._front_key = front, key
+        return self._front
+
+    def is_front(self, face, view):
+        return face.index in self.front_faces(view)
+
+    def screen(self, view, surface, tol):
+        """每個頂點的螢幕座標（看不到的是 None），依 bm.verts 的 index。
+        背面剔除開著時，只連著背對相機的面的點也是 None（選不到、吸不到）。"""
+        key = (self.version, view.key(), self.cull)
         if key != self._screen_key:
             out = []
             for v in self.bm.verts:
@@ -92,6 +115,12 @@ class RetopoMesh:
                 if s is not None and not view.visible(p, surface, tol):
                     s = None
                 out.append(s)
+            if self.cull and self.bm.faces:
+                front = self.front_faces(view)
+                for v in self.bm.verts:
+                    if out[v.index] is not None and v.link_faces and \
+                            not any(f.index in front for f in v.link_faces):
+                        out[v.index] = None
             self._screen = out
             self._screen_key = key
         return self._screen

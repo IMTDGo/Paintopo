@@ -6,8 +6,14 @@
   - Ctrl + 拖曳黃點可以移動它，放到別的節點上就合併（不按 Ctrl 從黃點上畫是畫新線）
   - 左鍵在導引線上點一下：在那裡加一個節點（把線切成兩段）
   - 右鍵在導引線上：刪掉那一段（兩個節點之間的那條線；游標停在線上時那段會亮起來）；
-    不在線上的右鍵照舊離開工具。畫線、平滑到一半按右鍵 / Esc 只取消那一下
+    不在線上的右鍵是刀子（knife.py，Enter 切）。畫線、平滑到一半按右鍵 / Esc 只取消那一下
+  - Ctrl+右鍵在節點上：刪掉那個節點；剛好接兩條線就把兩條接成一條，否則接在它上面的線一起刪
+  - Ctrl+Shift+左鍵：標記刪除網格的點 / 邊 / 面（和點模式一樣，mesh_tools.py），放開才刪
+  - Alt+左鍵拖曳：視角切片（和點模式一樣，slice_cut.py），在下刀的地方長一圈面
   - 既有網格的邊界會被當成「固定段數的導引線」，新區域可以直接接在舊網格旁邊
+  - 兩圈封閉的邊界（例如兩次切片長出來的圈）之間畫一條導引線：預覽一段管子把它們接起來（bridge），
+    兩圈段數不同時中間一排自動轉接（差偶數才行）
+  - 在封閉的洞裡點一下（或畫一圈把洞圈起來）：預覽把洞填起來，貼著表面曲率；再點一下取消
   - Shift 是平滑筆刷（和點模式共用 brush.py）：網格上白色（邊界不動），網格外按下 Shift 黃色
     （邊界一起平滑，Shift 按著不放就一直是黃色）；貼在邊界頂點上的節點跟著頂點走
 區域 = 平面圖的面（用每個節點上各條線的夾角排序來繞），依角數挑填法（patterns.py）。
@@ -20,19 +26,23 @@ from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
 from mathutils.kdtree import KDTree
 
-from . import brush, core, patterns
+from . import brush, core, patterns, slice_cut
 from .capture import StrokeCapture
+from .knife import Knife
+from .mesh_tools import MeshPick
 
-HINTS = [  # 上方面板排成兩欄：左邊畫線 / 節點，右邊密度與 Shift 平滑
-    ("LMB drag", "draw guide, closed loops fill"),
-    ("Ctrl+drag yellow", "move node (drop on a node = merge)"),
-    ("Click a guide", "add a node there"),
-    ("RMB on a guide", "delete that segment"),
-    ("Enter", "build faces"),
-    ("Ctrl+Wheel", "density"),
-    ("Shift on mesh", "white smooth, border stays"),
-    ("Shift off mesh", "yellow smooth + border, held = stays"),
-    ("Shift+Wheel", "brush size"),
+# 上方提示介面的按鍵說明：(spec, 說明)；spec 見 keymap.spec_tokens（按鍵跟著偏好設定變）
+HINTS = [  # 排成兩欄：左邊畫線 / 節點，右邊刀子、切片、平滑、密度
+    (('act', 'f_main', 'drag'), "draw a guide; closed areas fill (between two rings = bridge)"),
+    (('act', 'f_main', 'click'), "on a guide = add a node; in a hole = fill it"),
+    (('act', 'f_ctrl', 'drag'), "move a yellow node (onto a node = merge)"),
+    (('act', 'f_delnode', 'click'), "on a node: delete it"),
+    (('act', 'knife', 'click'), "on a guide = delete it; elsewhere = knife point"),
+    (('act', 'mark', 'click'), "mark, release = delete (drag = more)"),
+    (('act', 'slice', 'drag'), "slice: a ring of quads round the model"),
+    (('act', 'f_shift', 'drag'), "smooth (start off the mesh = border too)"),
+    (('act', 'wheel_ctrl'), "density"),
+    (('act', 'wheel_shift'), "brush size"),
 ]
 SHIFT_KEYS = {'LEFT_SHIFT', 'RIGHT_SHIFT'}
 
@@ -78,7 +88,24 @@ class Region:
         self.reason = ""
 
 
-class FaceTool:
+class Patchy:
+    """不走一般區域解法的區域（兩圈之間的 bridge、填洞）：patch 已經算好。"""
+    __slots__ = ("kind", "sides", "outline", "patch", "valid", "reason", "lines", "bad_lines", "center")
+
+    def __init__(self, kind, sides, outline, patch, reason="", bad_lines=None):
+        self.kind = kind
+        self.sides = sides
+        self.outline = outline
+        self.patch = patch
+        self.valid = patch is not None and bool(patch.faces)
+        self.reason = reason
+        self.lines = [patch.verts[i] for e in patch.edges() for i in e] if self.valid else []
+        self.bad_lines = bad_lines
+        self.center = sum(outline, Vector()) / max(1, len(outline))
+
+
+class FaceTool(MeshPick):
+    ALT_LMB = True  # Alt+左鍵 = 視角切片（operator 不放行給 Blender）
     name = "FACE"
 
     def __init__(self, ctx):
@@ -99,26 +126,38 @@ class FaceTool:
         self.stroke_hover = None # 游標在導引線上：右鍵會刪掉的那一段（sid）
         self.yellow = False      # 在網格外按下 Shift：放開 Shift 前一直是黃色平滑
         self.regions = []
+        self.holes = []          # 要填的洞：那圈邊界上一個頂點的位置（世界座標）
+        self._loops = []         # 網格的邊界圈（_link_mesh 算）
+        self._per_loop = {}      # 邊界圈 → {圈上的索引: 貼在那裡的節點}
+        self._node_loop = {}     # 貼在邊界上的節點 → (圈, 索引)
         self._patch_cache = {}
         self._rs_cache = {}
+        self.slice = None        # Alt+左鍵切片拖曳中（slice_cut 的手勢 dict）
+        self.delete = None       # Ctrl+Shift+左鍵標記刪除中（mesh_tools 的 dict）
+        self.del_hover = None    # Ctrl+Shift 停著：會標到的點 / 邊 / 面
+        self.knife = Knife(ctx)
 
     # ------------------------------------------------------------------ 狀態
 
     def state(self):
         return ({k: p.copy() for k, p in self.nodes.items()},
-                {k: s.copy() for k, s in self.strokes.items()}, self._nid, self._sid)
+                {k: s.copy() for k, s in self.strokes.items()}, self._nid, self._sid,
+                [p.copy() for p in self.holes])
 
     def restore(self, st):
-        nodes, strokes, self._nid, self._sid = st
+        nodes, strokes, self._nid, self._sid, holes = st
+        self.holes = [p.copy() for p in holes]
         self.nodes = {k: p.copy() for k, p in nodes.items()}
         self.strokes = {k: s.copy() for k, s in strokes.items()}
         self.capture = self.drag = self.hover = self.smooth = self.line_hover = self.stroke_hover = None
+        self.slice = self.delete = self.del_hover = None
         self.refresh()
 
     def dump(self):
         return json.dumps({
             "nodes": {str(k): list(p) for k, p in self.nodes.items()},
             "strokes": [[s.n0, s.n1, [list(p) for p in s.points]] for s in self.strokes.values()],
+            "holes": [list(p) for p in self.holes],
         })
 
     def load(self, text):
@@ -131,8 +170,9 @@ class FaceTool:
                     self.strokes[i] = core.Stroke([Vector(p) for p in pts], n0, n1)
             self._nid = max(self.nodes, default=-1) + 1
             self._sid = len(data["strokes"])
+            self.holes = [Vector(p) for p in data.get("holes", [])]
         except (ValueError, KeyError, TypeError):
-            self.nodes, self.strokes = {}, {}
+            self.nodes, self.strokes, self.holes = {}, {}, []
         self.refresh()
 
     # ------------------------------------------------------------------ 小工具
@@ -364,6 +404,15 @@ class FaceTool:
         ctx = self.ctx
         view = ctx.view
         reach = view.px(TRIM_PX)
+        lasso = self._lasso_holes(cap.pts2d)
+        if lasso:
+            # 畫一圈把封閉的洞圈起來：那些洞要填（不留這條線）
+            ctx.push_undo()
+            for li in lasso:
+                if self._hole_index(li) is None:
+                    self.holes.append(ctx.rm.co(self._loops[li][0]).copy())
+            self.refresh()
+            return True
         ctx.push_undo()
 
         # 先看頭尾附近有沒有和舊線交叉：有的話是「畫過頭」，以交點為準，不做端點吸附
@@ -502,10 +551,9 @@ class FaceTool:
         rm = self.ctx.rm
         self.implicit = {}
         self.attached = set()
-        if not self.nodes:
-            return
-        loops = rm.boundary_loops()
-        if not loops:
+        self._per_loop, self._node_loop = {}, {}
+        self._loops = loops = rm.boundary_loops()
+        if not self.nodes or not loops:
             return
         flat = [(li, k, rm.co(v)) for li, lp in enumerate(loops) for k, v in enumerate(lp)]
         kd = KDTree(len(flat))
@@ -521,10 +569,12 @@ class FaceTool:
                 self.nodes[nid] = vp.copy()
                 self.attached.add(nid)
                 per_loop.setdefault(li, {}).setdefault(k, nid)
+                self._node_loop[nid] = (li, k)
         for st in self.strokes.values():
             st.points[0] = self.nodes[st.n0].copy()
             st.points[-1] = self.nodes[st.n1].copy()
 
+        self._per_loop = per_loop
         sid = -1
         for li, marks in per_loop.items():
             if len(marks) < 2:
@@ -708,7 +758,7 @@ class FaceTool:
                 r.reason = r.reason or "counts"
         if len(self._patch_cache) > 400:
             self._patch_cache.clear()
-        self.regions = regions
+        self.regions = regions + self._bridge_regions() + self._hole_regions()
 
     def _solve(self, regions, graph, choice):
         """依 choice（每個區域用第幾種角的選法，None = 先不填）解段數並建 patch。回傳 (values, 失敗的區域)。"""
@@ -810,6 +860,176 @@ class FaceTool:
                 return None
         return patterns.fill_ngon(surf, sides, spokes, relax)
 
+    # ------------------------------------------------------------------ 兩圈之間的 bridge、填洞
+
+    def _bridge_regions(self):
+        """一條導引線、兩端各貼在一圈封閉的邊界上（那兩圈都只有這一個節點）：兩圈之間長一段管子。"""
+        out = []
+        loops, per_loop, nl = self._loops, self._per_loop, self._node_loop
+        if not loops or not self.strokes:
+            return out
+        ctx = self.ctx
+        rm, surf, q = ctx.rm, ctx.surface, ctx.quad_size
+        deg = self._degrees()
+        for sid, st in self.strokes.items():
+            a, b = st.n0, st.n1
+            if a == b or a not in nl or b not in nl:
+                continue
+            (la, ka), (lb, kb) = nl[a], nl[b]
+            if la == lb or len(per_loop.get(la, ())) != 1 or len(per_loop.get(lb, ())) != 1:
+                continue
+            if deg.get(a, 0) != 1 or deg.get(b, 0) != 1:
+                continue
+            mid = core.point_at(st.points, core.cumulative(st.points), st.length * 0.5)
+            dm = rm.distance_to_faces(mid)
+            if dm is not None and dm < 0.3 * q:
+                continue  # 線畫在既有的網格上（例如同一圈面的兩條邊界之間）
+            LA, LB = loops[la], loops[lb]
+            ra = [rm.co(v) for v in LA[ka:] + LA[:ka]]
+            rb = patterns.align_ring(ra, [rm.co(v) for v in LB[kb:] + LB[:kb]])
+            n = max(1, round(st.length / q))
+            key = ("bridge", rm.version, la, ka, lb, kb, st.key, n, ctx.relax)
+            if key in self._patch_cache:
+                patch = self._patch_cache[key]
+            else:
+                patch = patterns.bridge_rings(surf, ra, rb, core.resample(st.points, n), ctx.relax)
+                self._patch_cache[key] = patch
+            reason = "" if patch is not None else f"bridge: {len(ra)} vs {len(rb)} edges (odd difference)"
+            ring_lines = _segments(ra + ra[:1]) + _segments(rb + rb[:1])
+            out.append(Patchy("bridge", [[(sid, False)]], ra + ra[:1], patch, reason, ring_lines))
+        return out
+
+    def _loop_pts(self, li):
+        rm = self.ctx.rm
+        return [rm.co(v) for v in self._loops[li]]
+
+    def _hole_like(self, li):
+        """這圈邊界圍著的是空的（洞），不是一塊網格的外框。
+
+        邊界圈沿著面的繞行方向走（面在左手邊）：繞著洞是順時針、繞著一塊網格的外框是逆時針。
+        圈要大致朝同一邊（繞著柱子一圈的不算）。
+        """
+        ctx = self.ctx
+        pts = self._loop_pts(li)
+        nrm = sum((ctx.surface.normal(p) for p in pts), Vector())
+        if nrm.length < 0.3 * len(pts):
+            return False  # 繞著模型一圈（例如柱子上的一圈面）
+        nrm.normalize()
+        c = sum(pts, Vector()) / len(pts)
+        area = sum((pts[i] - c).cross(pts[(i + 1) % len(pts)] - c).dot(nrm) for i in range(len(pts)))
+        return area < 0.0
+
+    def _hole_index(self, li):
+        tol = self.ctx.weld * 10.0
+        pts = self._loop_pts(li)
+        for i, hp in enumerate(self.holes):
+            if any((p - hp).length <= tol for p in pts):
+                return i
+        return None
+
+    def _hole_regions(self):
+        out = []
+        if not self.holes:
+            return out
+        ctx = self.ctx
+        keep, used = [], set()
+        for hp in self.holes:
+            li = None
+            tol = ctx.weld * 10.0
+            for k in range(len(self._loops)):
+                if k not in used and any((p - hp).length <= tol for p in self._loop_pts(k)):
+                    li = k
+                    break
+            if li is None:
+                continue  # 那圈邊界已經不在了（填掉了、刪掉了）
+            keep.append(hp)
+            used.add(li)
+            if li in self._per_loop:
+                continue  # 有導引線接在那圈上：交給一般的區域
+            pts = self._loop_pts(li)
+            key = ("hole", ctx.rm.version, li, len(pts), ctx.relax)
+            if key in self._patch_cache:
+                patch = self._patch_cache[key]
+            else:
+                patch = patterns.fill_hole(ctx.surface, pts, ctx.relax)
+                self._patch_cache[key] = patch
+            reason = "" if patch is not None else f"hole: {len(pts)} edges (odd)"
+            out.append(Patchy("hole", [], pts + pts[:1], patch, reason, _segments(pts + pts[:1])))
+        self.holes = keep
+        return out
+
+    def _hole_at(self, co):
+        """游標點在哪一圈封閉邊界圍著的洞裡（點的地方要在表面上、沒有網格）：圈的索引或 None。"""
+        ctx = self.ctx
+        if not self._loops or self._over_mesh(co):
+            return None
+        hit = ctx.view.hit(ctx.surface, co)
+        if hit is None:
+            return None
+        P, N = hit
+        t1, t2 = core.tangent_basis(N)
+        best = None
+        for li in range(len(self._loops)):
+            if not self._hole_like(li):
+                continue
+            pts = self._loop_pts(li)
+            uv = [((p - P).dot(t1), (p - P).dot(t2)) for p in pts]
+            w = 0.0
+            prev = math.atan2(uv[-1][1], uv[-1][0])
+            for x, y in uv:
+                a = math.atan2(y, x)
+                d = a - prev
+                if d > math.pi:
+                    d -= 2 * math.pi
+                elif d < -math.pi:
+                    d += 2 * math.pi
+                w += d
+                prev = a
+            if abs(w) < math.pi:
+                continue
+            area = 0.5 * abs(sum(uv[i][0] * uv[(i + 1) % len(uv)][1] - uv[(i + 1) % len(uv)][0] * uv[i][1]
+                                 for i in range(len(uv))))
+            if best is None or area < best[0]:
+                best = (area, li)
+        return best[1] if best is not None else None
+
+    def _toggle_hole(self, li):
+        ctx = self.ctx
+        ctx.push_undo()
+        i = self._hole_index(li)
+        if i is not None:
+            del self.holes[i]
+        else:
+            self.holes.append(ctx.rm.co(self._loops[li][0]).copy())
+        self.refresh()
+        return True
+
+    def _lasso_holes(self, pts2d):
+        """畫的線頭尾接起來、整個圈住某幾圈封閉邊界（而且是洞）：回傳那些圈。"""
+        view = self.ctx.view
+        if len(pts2d) < 8 or (pts2d[0] - pts2d[-1]).length > view.px(SNAP_PX):
+            return []
+        poly = [(p.x, p.y) for p in pts2d]
+
+        def inside(x, y):
+            c = False
+            n = len(poly)
+            for i in range(n):
+                x0, y0 = poly[i]
+                x1, y1 = poly[(i + 1) % n]
+                if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                    c = not c
+            return c
+
+        out = []
+        for li in range(len(self._loops)):
+            ss = [view.to2d(p) for p in self._loop_pts(li)]
+            if any(s is None for s in ss) or not all(inside(s.x, s.y) for s in ss):
+                continue
+            if self._hole_like(li):
+                out.append(li)
+        return out
+
     def commit(self):
         ok = [r for r in self.regions if r.valid]
         if not ok:
@@ -833,6 +1053,22 @@ class FaceTool:
         self.mouse = co
         if (t in SHIFT_KEYS and v == 'RELEASE') or (t not in SHIFT_KEYS and not event.shift):
             self.yellow = False  # 放開 Shift（拖曳中放開也算）就解除黃色筆刷
+        if self.slice is not None:
+            return self._on_slice(event, co)
+        if self.delete is not None:
+            if t in MOVE:
+                self.del_hover = self._mark(co, self.delete)
+            elif t == 'LEFTMOUSE' and v == 'RELEASE':
+                dr, self.delete = self.delete, None
+                if dr["marked"]:
+                    self.ctx.push_undo()
+                    self._apply_delete(dr["what"], dr["marked"])
+                    self.refresh()
+                self._update_hover(co, event.shift, event.ctrl)
+            elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
+                self.delete = None  # 取消標記，什麼都不刪
+                self._update_hover(co, event.shift, event.ctrl)
+            return True
         if self.smooth is not None:
             if t in MOVE:
                 self._smooth_step(co)
@@ -851,8 +1087,11 @@ class FaceTool:
                 if self.capture.valid():
                     self._finish_stroke()
                 else:
-                    self.capture = None  # 只點了一下：點在導引線上就加節點
-                    self._click_add(co)
+                    self.capture = None  # 只點了一下：點在導引線上就加節點，點在洞裡就填 / 取消填那個洞
+                    if not self._click_add(co):
+                        li = self._hole_at(co)
+                        if li is not None:
+                            self._toggle_hole(li)
                 self._update_hover(co, event.shift, event.ctrl)
             return True
         if self.drag is not None:
@@ -869,10 +1108,30 @@ class FaceTool:
             if t in SHIFT_KEYS and v == 'PRESS' and not ctrl and not self.yellow and not getattr(event, "is_repeat", False):
                 self.yellow = not self._over_mesh(co)
             self._update_hover(co, shift, ctrl)
+            if self.knife.active:
+                self.knife.on_move(co)
+            return False
+        if t == 'RIGHTMOUSE':
+            if v == 'RELEASE' and self.knife.press is not None:
+                self.knife.on_release(co)  # 右鍵拖曳 = 刀子拉一段直線
+                return True
+            if v == 'PRESS' and event.ctrl and not event.shift:
+                nid = self._node_at(co)
+                if nid is not None:
+                    self._delete_node(nid)
+                    self._update_hover(co, False, True)
+                return True
             return False
         if t == 'LEFTMOUSE':
             if v == 'PRESS':
-                if event.ctrl:
+                if event.alt:
+                    self.slice = slice_cut.gesture_begin(co)
+                    self.hover = self.line_hover = self.stroke_hover = self.brush_hover = None
+                elif event.ctrl and event.shift:
+                    tgt = self._delete_target(co)
+                    self.delete = self._delete_begin(tgt, co)
+                    self.del_hover = tgt
+                elif event.ctrl:
                     self._drag_start(self._hover_node(co))
                 elif event.shift:
                     self._smooth_begin(co, self.yellow or not self._over_mesh(co))
@@ -894,19 +1153,84 @@ class FaceTool:
 
     @property
     def busy(self):
-        """畫線、拖節點、平滑到一半：Esc / 右鍵先交給工具取消那一下，不離開工具。"""
-        return self.capture is not None or self.drag is not None or self.smooth is not None
+        """畫線、拖節點、平滑、切片、標記刪除到一半：所有事件先交給工具（Esc / 右鍵只取消那一下）。"""
+        return (self.capture is not None or self.drag is not None or self.smooth is not None
+                or self.slice is not None or self.delete is not None)
 
     def on_rmb(self, co):
-        """右鍵（沒按修飾鍵、沒在拖）：游標在導引線上就刪掉那一段，回傳 True；不在線上回傳 False（離開工具）。"""
+        """右鍵（沒按修飾鍵、沒在拖）：游標在導引線上就刪掉那一段；不在線上 = 刀子加一個點。不會離開工具。"""
         sid = self._stroke_at(co)
         if sid is None:
-            return False
+            self.knife.on_press(co)
+            return True
         self.ctx.push_undo()
         del self.strokes[sid]
         self._cleanup()  # 沒有線的節點一起拿掉
         self.refresh()
         self._update_hover(co, False, False)
+        return True
+
+    def on_esc(self):
+        """Esc（沒在拖）：取消刀子。"""
+        if self.knife.active:
+            self.knife.clear()
+            return True
+        return False
+
+    def _node_at(self, co):
+        """游標附近、看得到的節點（貼在網格邊界上的也算）。"""
+        view = self.ctx.view
+        best, bd = None, view.px(SNAP_PX)
+        for nid, p in self.nodes.items():
+            s = view.to2d(p)
+            if s is None:
+                continue
+            d = (s - co).length
+            if d < bd and view.visible(p, self.ctx.surface, self.ctx.tol):
+                best, bd = nid, d
+        return best
+
+    def _delete_node(self, nid):
+        """刪掉節點：剛好接兩條線就把兩條接成一條（點導引線加節點的反動作），否則接在它上面的線一起刪。"""
+        touching = [sid for sid, st in self.strokes.items() if nid in (st.n0, st.n1)]
+        self.ctx.push_undo()
+        if len(touching) == 2 and all(self.strokes[x].n0 != self.strokes[x].n1 for x in touching):
+            s1, s2 = (self.strokes[x] for x in touching)
+            p1, a = (s1.points, s1.n0) if s1.n1 == nid else (s1.points[::-1], s1.n1)   # 走到 nid
+            p2, b = (s2.points, s2.n1) if s2.n0 == nid else (s2.points[::-1], s2.n0)   # 從 nid 出發
+            for x in touching:
+                del self.strokes[x]
+            self._add_stroke([q.copy() for q in p1] + [q.copy() for q in p2[1:]], a, b)
+        else:
+            for x in touching:
+                del self.strokes[x]
+        self.nodes.pop(nid, None)
+        self._cleanup()
+        self.refresh()
+        return True
+
+    def _on_slice(self, event, co):
+        """Alt+左鍵切片拖曳中（和點模式一樣）：移動更新預覽、滾輪調密度、放開建立、Esc / 右鍵取消。"""
+        t, v = event.type, event.value
+        ctx = self.ctx
+        dr = self.slice
+        if t in MOVE:
+            slice_cut.gesture_update(ctx, dr, ctx.slice_scale, co)
+        elif t in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and v == 'PRESS':
+            ctx.slice_scale = slice_cut.gesture_wheel(ctx.slice_scale, t == 'WHEELUPMOUSE')
+            slice_cut.gesture_update(ctx, dr, ctx.slice_scale)
+        elif t == 'LEFTMOUSE' and v == 'RELEASE':
+            slice_cut.gesture_update(ctx, dr, ctx.slice_scale, co)
+            pl = dr["plan"]
+            self.slice = None
+            if pl is not None:
+                ctx.push_undo()
+                slice_cut.apply(ctx.rm, pl, ctx.surface)
+                self.refresh()
+            self._update_hover(co, event.shift, event.ctrl)
+        elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
+            self.slice = None  # 取消，什麼都不切
+            self._update_hover(co, event.shift, event.ctrl)
         return True
 
     def _stroke_at(self, co):
@@ -921,10 +1245,13 @@ class FaceTool:
         return best
 
     def _update_hover(self, co, shift, ctrl):
-        self.line_hover = self.stroke_hover = None
+        self.line_hover = self.stroke_hover = self.del_hover = None
         self.brush_hover = (self.yellow or not self._over_mesh(co)) if shift and not ctrl else None
-        if ctrl:
-            self.hover = self._hover_node(co)
+        if shift and ctrl:
+            self.hover = None
+            self.del_hover = self._delete_target(co)
+        elif ctrl:
+            self.hover = self._node_at(co)  # 黃點可以拖；貼在邊界上的不能拖，但 Ctrl+右鍵可以刪
         elif shift:
             self.hover = None
         else:
@@ -1020,16 +1347,33 @@ class FaceTool:
         self.refresh()
 
     def confirm(self):
+        """Enter：刀子有刀線就照它切，否則建立預覽的面。"""
+        if len(self.knife.pts) >= 2:
+            self.ctx.push_undo()
+            n = self.knife.apply()
+            if not n:
+                self.ctx.drop_undo()
+            self.refresh()
+            return n
+        self.knife.clear()
         return self.commit()
 
     def leave(self):
         self.capture = self.drag = self.hover = self.smooth = self.brush_hover = self.line_hover = None
-        self.stroke_hover = None
+        self.stroke_hover = self.slice = self.delete = self.del_hover = None
         self.yellow = False
+        self.knife.clear()
 
     # ------------------------------------------------------------------ 顯示
 
     def status(self):
+        if self.slice is not None:
+            return slice_cut.gesture_status(self.ctx, self.slice, self.ctx.slice_scale)
+        if self.delete is not None:
+            dr = self.delete
+            return f"marked {len(dr['marked'])} {dr['what'] or 'item'}(s), release to delete, Esc to cancel"
+        if self.knife.active:
+            return self.knife.status()
         ok = sum(1 for r in self.regions if r.valid)
         bad = len(self.regions) - ok
         text = f"guides {len(self.strokes)} | fill {ok}"
@@ -1037,10 +1381,23 @@ class FaceTool:
             text = "RMB: delete this segment | " + text
         if bad:
             text += f" | {bad} can't fill (red)"
+            why = next((r.reason for r in self.regions if not r.valid and isinstance(r, Patchy) and r.reason), "")
+            if why:
+                text += f": {why}"
+        nb = sum(1 for r in self.regions if r.valid and isinstance(r, Patchy) and r.kind == "bridge")
+        nh = sum(1 for r in self.regions if r.valid and isinstance(r, Patchy) and r.kind == "hole")
+        if nb:
+            text += f" | bridge {nb}"
+        if nh:
+            text += f" | hole {nh}"
         return text + f" | quad size {self.ctx.quad_size:.4g} | brush {self.ctx.brush_px:.0f}px"
 
     def hints(self):
         return HINTS
+
+    def ui_at(self, co):
+        """面模式沒有自己的按鈕。"""
+        return False
 
     def draw(self, p):
         from .draw import COLOR_GRID, COLOR_GUIDE, COLOR_BAD, COLOR_NODE, COLOR_CURRENT, COLOR_HOVER, COLOR_VERT
@@ -1048,6 +1405,8 @@ class FaceTool:
         for r in self.regions:
             if r.valid:
                 grid.extend(r.lines)
+            elif getattr(r, "bad_lines", None) is not None:
+                bad.extend(r.bad_lines)
             else:
                 bad.extend(_segments(r.outline))
                 bad_tris.extend(_fill_tris(r.outline))
@@ -1074,12 +1433,22 @@ class FaceTool:
             p.points([self.line_hover], COLOR_HOVER, 8.0)  # 點一下會在這裡加節點
         if self.drag is not None:
             p.points([self.nodes[self.drag["nid"]]], COLOR_HOVER, 15.0)
+        if self.delete is not None:
+            self._draw_del(p, self.delete["what"], self.delete["marked"], True)
+        elif self.del_hover is not None:
+            self._draw_del(p, self.del_hover["what"], [self.del_hover["elem"]], False)
+        if self.slice is not None:
+            slice_cut.gesture_draw(p, self.slice)
+        self.knife.draw(p)
 
     def draw_2d(self, p):
-        """Shift 平滑筆刷的圈（白：邊界不動；黃：連邊界）。"""
+        """Shift 平滑筆刷的圈（白：邊界不動；黃：連邊界）、切片的線、刀線。"""
         border = self.smooth["border"] if self.smooth is not None else self.brush_hover
         if self.mouse is not None and border is not None:
             brush.draw_ring(p, self.ctx, self.mouse, border)
+        if self.slice is not None:
+            slice_cut.gesture_draw_2d(p, self.ctx, self.slice)
+        self.knife.draw_2d(p)
 
 
 def _fill_tris(outline):
