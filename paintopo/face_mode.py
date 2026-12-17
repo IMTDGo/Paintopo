@@ -21,6 +21,7 @@
 
 import json
 import math
+import traceback
 
 from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
@@ -61,16 +62,19 @@ def _falloff(x):
 
 class Region:
     __slots__ = ("cycle", "sides", "n", "center", "rows", "valid", "patch", "lines", "outline", "reason",
-                 "raw", "alts")
+                 "raw", "alts", "trans")
 
     def __init__(self, raw, alts, center, outline):
         self.raw = raw        # 繞一圈的半邊（從節點出發的線）
-        self.alts = alts      # 角的選法（raw 的索引）；第一個是照轉角算的，後面是解不出來時的備案
+        # 填法的選法 [(角（raw 的索引）, 轉接)]：第一個是照轉角算的，後面是解不出來時的備案。
+        # 轉接：None = 對邊段數要相同；0 / 1 = 第 0、2 邊（或第 1、3 邊）可以差偶數段，中間插 3 → 1 轉接
+        self.alts = alts
         self.center = center
         self.outline = outline
-        self.set_corners(alts[0])
+        self.set_corners(*alts[0])
 
-    def set_corners(self, corners):
+    def set_corners(self, corners, trans=None):
+        self.trans = trans
         cyc = self.raw
         if corners:
             k0 = corners[0]
@@ -126,12 +130,16 @@ class FaceTool(MeshPick):
         self.stroke_hover = None # 游標在導引線上：右鍵會刪掉的那一段（sid）
         self.yellow = False      # 在網格外按下 Shift：放開 Shift 前一直是黃色平滑
         self.regions = []
+        self.preview_error = False  # 上次 refresh 出錯（例外印在系統主控台）
+        self._stats = None       # 填下去會多幾個點 / 邊 / 面（preview_stats 算，regions 變了就清掉）
+        self._open_cache = None  # (網格版本, 開放頂點, KDTree)：preview_stats 用
         self.holes = []          # 要填的洞：那圈邊界上一個頂點的位置（世界座標）
         self._loops = []         # 網格的邊界圈（_link_mesh 算）
         self._per_loop = {}      # 邊界圈 → {圈上的索引: 貼在那裡的節點}
         self._node_loop = {}     # 貼在邊界上的節點 → (圈, 索引)
         self._patch_cache = {}
         self._rs_cache = {}
+        self._int_cache = {}     # 段數求解：同一組問題上次的解
         self.slice = None        # Alt+左鍵切片拖曳中（slice_cut 的手勢 dict）
         self.delete = None       # Ctrl+Shift+左鍵標記刪除中（mesh_tools 的 dict）
         self.del_hover = None    # Ctrl+Shift 停著：會標到的點 / 邊 / 面
@@ -511,6 +519,7 @@ class FaceTool(MeshPick):
         for sid, base in self.drag["base"].items():
             self._deform(sid, base, nid, hit[0])
         moved = set(self.drag["base"])
+        self._stats = None
         self.regions = [r for r in self.regions
                         if not any(h[0] in moved for side in r.sides for h in side)]
 
@@ -707,17 +716,23 @@ class FaceTool(MeshPick):
             tin = -dirs[prev[0], not prev[1]]
             turns.append(core.signed_angle(tin, dirs[h], normals[seq[k]]))
         corners = [k for k, t in enumerate(turns) if t > CORNER_DEG]
-        alts = [corners]
+        alts = [(corners, None)]
         # 備案：解不出來（例如三角形的一邊是 1 段的網格邊，兩根輻條加起來不可能是 1）時改成四邊形。
         # 四邊形只要對邊段數相同，一定有解。角不夠就補轉得最多的節點（有別條線接進來的節點優先），
         # 角太多就留轉得最多的四個。
+        quad = corners if len(corners) == 4 else None
         if len(corners) != 4 and len(cyc) >= 4:
             if len(corners) < 4:
                 rest = sorted((k for k in range(len(cyc)) if k not in corners),
                               key=lambda k: turns[k] + (30.0 if deg.get(seq[k], 0) >= 3 else 0.0), reverse=True)
-                alts.append(sorted(corners + rest[:4 - len(corners)]))
+                quad = sorted(corners + rest[:4 - len(corners)])
             else:
-                alts.append(sorted(sorted(corners, key=lambda k: turns[k], reverse=True)[:4]))
+                quad = sorted(sorted(corners, key=lambda k: turns[k], reverse=True)[:4])
+            alts.append((quad, None))
+        # 最後的備案：四邊形的對邊段數被固定住對不上（例如上下兩邊都是既有網格的邊，6 段對 4 段）時，
+        # 讓其中一組對邊差偶數段，中間插一排 3 → 1 轉接。只在一般填法解不出來時才用。
+        if quad is not None:
+            alts += [(quad, 0), (quad, 1)]
         return Region(cyc, alts, center, pts + pts[:1])
 
     # ------------------------------------------------------------------ 分段數 + 填面
@@ -737,6 +752,85 @@ class FaceTool(MeshPick):
         return out
 
     def refresh(self):
+        """重算所有區域的預覽。出錯時不丟出去：例外丟出去會讓整個工具停掉，
+        導引線又已經存回物件，下次一進來還是同樣的錯，就再也進不去了。"""
+        self._stats = None
+        try:
+            self._refresh()
+            self.preview_error = False
+        except Exception:
+            traceback.print_exc()
+            self.regions = []
+            self.preview_error = True
+
+    def preview_stats(self):
+        """按下確定填面之後，網格會多幾個 (頂點, 邊, 面, 三角面)；沒有可以填的區域回傳 None。
+
+        和 commit 一樣：相鄰區域共用的邊界、貼著既有網格開放邊界的點，距離在焊接距離內的算同一個點。
+        """
+        if self._stats is not None:
+            return self._stats or None
+        ok = [r for r in self.regions if r.valid and r.patch is not None and r.patch.faces]
+        if not ok:
+            self._stats = ()
+            return None
+        rm, w = self.ctx.rm, self.ctx.weld
+        key = (rm.version, id(rm.bm), len(rm.bm.verts))
+        if self._open_cache is None or self._open_cache[0] != key:
+            # 既有網格的開放頂點：網格沒變就不用重掃（大網格每次掃一遍很慢）
+            opn = [v for v in rm.bm.verts if rm.is_open(v)]
+            kd_old = KDTree(len(opn))
+            for i, v in enumerate(opn):
+                kd_old.insert(rm.co(v), i)
+            kd_old.balance()
+            self._open_cache = (key, opn, kd_old)
+        _key, old, kd_old = self._open_cache
+        n0 = len(old)
+        pts, ids = [], []
+        for r in ok:
+            ids.append(n0 + len(pts))
+            pts.extend(r.patch.verts)
+        kd = KDTree(len(pts))
+        for i, p in enumerate(pts):
+            kd.insert(p, i)
+        kd.balance()
+        parent = list(range(n0 + len(pts)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        def union(a, b):
+            a, b = find(a), find(b)
+            if a != b:
+                if b < n0:  # 既有的點當代表，後面才查得到它是不是既有的
+                    a, b = b, a
+                parent[b] = a
+
+        for i, p in enumerate(pts):
+            for _co, j, _d in kd_old.find_range(p, w):
+                union(n0 + i, j)
+            for _co, j, _d in kd.find_range(p, w):
+                union(n0 + i, n0 + j)
+        roots = {find(i) for i in range(n0, n0 + len(pts))}
+        verts = sum(1 for c in roots if c >= n0)
+        edges, faces, tris = set(), 0, 0
+        for r, base in zip(ok, ids):
+            for f in r.patch.faces:
+                faces += 1
+                tris += len(f) - 2
+                for k in range(len(f)):
+                    a, b = find(base + f[k]), find(base + f[(k + 1) % len(f)])
+                    if a != b:
+                        edges.add((a, b) if a < b else (b, a))
+        new_edges = sum(1 for a, b in edges
+                        if not (a < n0 and b < n0 and rm.bm.edges.get((old[a], old[b]))))
+        self._stats = (verts, new_edges, faces, tris)
+        return self._stats
+
+    def _refresh(self):
         ctx = self.ctx
         self._link_mesh()
         regions, graph = self._find_regions()
@@ -746,7 +840,7 @@ class FaceTool(MeshPick):
         # 一起解所有區域的段數。有區域解不出來（或解出來的段數填不了）就換它的備案角再解一次，
         # 備案也不行就把它拿掉重解：其他區域的段數不會被它拖累。
         choice = [0] * len(regions)
-        for _attempt in range(5):
+        for _attempt in range(8):
             values, failed = self._solve(regions, graph, choice)
             if not failed:
                 break
@@ -774,13 +868,18 @@ class FaceTool(MeshPick):
         for ri, r in enumerate(regions):
             if choice[ri] is None:
                 continue
-            r.set_corners(r.alts[choice[ri]])
+            r.set_corners(*r.alts[choice[ri]])
             active.append(ri)
             S = [[(("s", sid), 1) for sid, _ in side] for side in r.sides]
             L = [sum(graph[sid].length for sid, _ in side) for side in r.sides]
             neg = lambda terms: [(k, -c) for k, c in terms]
             a = lambda name, ri=ri: ("a", ri, name)
-            if r.n == 4:
+            if r.n == 4 and r.trans is not None:
+                # 第 p、p+2 邊差 2t 段（t 組 3 → 1 轉接，正負都可以）；另一組對邊照樣相同
+                p = r.trans
+                prob.var(a("t"), 0.0, 4.0, lo=None)
+                r.rows = [prob.eq(S[p] + neg(S[p + 2]) + [(a("t"), -2)]), prob.eq(S[1 - p] + neg(S[3 - p]))]
+            elif r.n == 4:
                 r.rows = [prob.eq(S[0] + neg(S[2])), prob.eq(S[1] + neg(S[3]))]
             elif r.n == 2:
                 prob.var(a(0), L[0] / (2 * q), 0.5)
@@ -804,7 +903,9 @@ class FaceTool(MeshPick):
             else:
                 r.reason = "too many corners"
 
-        values, bad = prob.solve() if active else ({}, set())
+        if len(self._int_cache) > 2000:
+            self._int_cache.clear()
+        values, bad = prob.solve(cache=self._int_cache) if active else ({}, set())
         relax = self.ctx.relax
         failed = []
         for ri in active:
@@ -828,6 +929,8 @@ class FaceTool(MeshPick):
                 continue
             r.patch = patch
             r.valid = True
+            if r.trans is not None and len(sides[0]) == len(sides[2]) and len(sides[1]) == len(sides[3]):
+                r.trans = None  # 允許轉接，但解出來對邊剛好一樣：其實沒用到
             v = patch.verts
             r.lines = [v[i] for e in patch.edges() for i in e]
         return values, failed
@@ -837,6 +940,8 @@ class FaceTool(MeshPick):
         relax = self.ctx.relax
         a = lambda name: values.get(("a", ri, name))
         if r.n == 4:
+            if len(sides[0]) != len(sides[2]) or len(sides[1]) != len(sides[3]):
+                return patterns.fill_quad_transition(surf, sides, relax)
             return patterns.fill_quad(surf, sides, relax)
         if r.n == 2:
             s0, s1 = sides
@@ -1339,6 +1444,7 @@ class FaceTool(MeshPick):
                 self._deform(sid, pts, nid, self.nodes[nid])
                 pts = st.points
         moved = set(sm["base"])
+        self._stats = None
         self.regions = [r for r in self.regions
                         if not any(h[0] in moved for side in r.sides for h in side)]
 
@@ -1386,10 +1492,15 @@ class FaceTool(MeshPick):
                 text += f": {why}"
         nb = sum(1 for r in self.regions if r.valid and isinstance(r, Patchy) and r.kind == "bridge")
         nh = sum(1 for r in self.regions if r.valid and isinstance(r, Patchy) and r.kind == "hole")
+        nt = sum(1 for r in self.regions if r.valid and isinstance(r, Region) and r.trans is not None)
+        if nt:
+            text += f" | 3-to-1 {nt}"
         if nb:
             text += f" | bridge {nb}"
         if nh:
             text += f" | hole {nh}"
+        if self.preview_error:
+            text += " | preview failed (see the system console)"
         return text + f" | quad size {self.ctx.quad_size:.4g} | brush {self.ctx.brush_px:.0f}px"
 
     def hints(self):

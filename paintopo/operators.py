@@ -938,12 +938,42 @@ class PAINTOPO_PT_panel(bpy.types.Panel):
             except (AttributeError, ReferenceError):
                 pass
 
+        if active:
+            _draw_stats(layout, running_tool())
+
         # 顯示：背面剔除（新加的面擋住視線時關掉背面）
         row = layout.row()
         row.operator(PAINTOPO_OT_backface.bl_idname, text="Backface Culling", icon='NORMALS_FACE',
                      depress=backface_on(context))
         if not on:
             layout.label(text="Select the high-poly (or its _retopo).")
+
+
+def _draw_stats(layout, live):
+    """網格的頂點 / 邊 / 面 / 三角面；面模式有預覽時多一塊「填下去之後」（Ctrl+滾輪改密度會即時更新）。"""
+    try:
+        now = live.ctx.rm.stats()
+        add = live.ctx.tools['FACE'].preview_stats() if live.cur == 'FACE' else None
+    except (AttributeError, ReferenceError, KeyError):
+        return
+    names = ("Vertices", "Edges", "Faces", "Triangles")
+
+    def block(title, icon, values, extra=None):
+        col = layout.box().column(align=True)
+        col.label(text=title, icon=icon)
+        for k, name in enumerate(names):
+            sp = col.split(factor=0.42, align=True)
+            sp.label(text=name)
+            r = sp.row(align=True)
+            r.alignment = 'RIGHT'
+            r.label(text=f"{values[k]:,}" + (f"  (+{extra[k]:,})" if extra else ""))
+        return col
+
+    block("Mesh", 'MESH_DATA', now)
+    if add:
+        block("After fill (preview)", 'MOD_REMESH', [a + b for a, b in zip(now, add)], add)
+    elif live.cur == 'FACE':
+        layout.label(text="No preview to fill", icon='INFO')
 
 
 class PAINTOPO_OT_backface(bpy.types.Operator):

@@ -53,6 +53,16 @@ class RetopoMesh:
     def free(self):
         self.bm.free()
 
+    def stats(self):
+        """(頂點, 邊, 面, 三角面)。側邊面板每次重畫都會問：網格沒變就用上次算的。"""
+        bm = self.bm
+        key = (self.version, id(bm), len(bm.verts), len(bm.edges), len(bm.faces))
+        if getattr(self, "_stats_key", None) != key:
+            self._stats_key = key
+            self._stats = (len(bm.verts), len(bm.edges), len(bm.faces),
+                           sum(len(f.verts) - 2 for f in bm.faces))
+        return self._stats
+
     def snapshot(self):
         return self.bm.copy()
 

@@ -55,6 +55,9 @@ Edit > Preferences > Get Extensions，右上角 ⌄ 選單 > **Install from Disk
 7. 側邊欄有 **Backface Culling** 按鈕（和 B 鍵一樣），新加的面擋住視線時隨時可以關掉背面：
    開著時背對鏡頭的面只畫線框，而且**選不到**（滑鼠停上去不會亮、點下去是在正面加點；只連在背面上的點也一樣）。
    側邊欄不列按鍵，按鍵看上方面板。
+8. 側邊欄有**面數統計**：Retopo 網格目前的頂點、邊、面、三角面數。面模式有預覽時多一塊 **After fill (preview)**，
+   顯示按 Enter 填下去之後的總數和會多幾個（相鄰區域共用的邊界、接在既有網格邊界上的點不重複算）；
+   Ctrl+滾輪改密度、畫線、刪線時馬上跟著更新。
 
 再次進入工具時，網格和還沒建面的導引線都會接著用，可以直接接在舊網格的邊界上繼續畫。
 
@@ -198,11 +201,16 @@ Precise 的曲線：
 | 0（圓） | 外圈一圈四邊形環 + 中間一塊格子 |
 
 所有區域的分段數一起解一個整數問題（各邊段數 ≈ 長度 / Quad Size，並滿足每種填法的等式）。
+沒有共用邊的幾群區域分開解，解過的結果記起來，畫面上沒動到的區域不用重算：導引線很多、有填不起來的紅色區域時也不會越畫越卡。
+解不出來時（數值計算失敗）那次預覽先不顯示，狀態列寫 `preview failed`，工具不會被關掉，下次進來也進得去。
 用四邊形填滿的區域外圈段數一定是偶數，取整卡住時會自動把相關的邊 ±1 再解。
 共用的邊自動同段數；接在既有網格上的邊固定用原本的段數。
 
 有區域照轉角算出來的形狀解不出來時（例如三角形的一邊是只有 1 段的網格邊），會改當成四邊形再解
-（角不夠就補轉得最多的節點，有別條線接進來的節點優先）；還是不行就先拿掉它，其他區域照樣填。
+（角不夠就補轉得最多的節點，有別條線接進來的節點優先）。
+四邊形的一組對邊被固定成不同段數時（例如上下兩邊都是既有網格的邊，6 段對 4 段），會在中間插 **3 → 1 轉接**
+（每組讓段數差 2，差很多時分到好幾排，同一排的轉接不相鄰），狀態列寫 `3-to-1 N`。只在一般填法解不出來時才用，
+對得上的區域照原本的格子。差奇數段，或排數放不下轉接時還是不行，就先拿掉它，其他區域照樣填。
 **填不起來的區域整塊鋪半透明紅色，紅框畫在導引線上面**（之前紅框被橘色導引線蓋住，只看得到沿網格邊的那一段）。
 狀態列也會寫「N can't fill (red)」。
 
@@ -228,11 +236,11 @@ Precise 的曲線：
 | `paintopo/draw.py` | GPU 繪製：3D 疊圖、模式外框、上方面板（鍵帽 / 滑鼠圖示、拖曳把手、縮放把手；預設避開標題列 / 工具列 / 側邊欄） |
 | `paintopo/blender_manifest.toml` | Blender 5.2 擴充套件描述檔 |
 
-## 測試結果（2026-12-16）
+## 測試結果（2026-12-17）
 
 ### 背景 Blender 5.2（隔離的使用者資料夾）
 
-模擬滑鼠事件（假視角）跑的自動測試，19 組共 471 項全部通過：
+模擬滑鼠事件（假視角）跑的自動測試，21 組共 547 項全部通過：
 
 | 測試 | 內容 |
 |---|---|
@@ -255,6 +263,8 @@ Precise 的曲線：
 | Maya 雙擊選取、吸附（球面） | 7×3 的一塊：Shift+點第 2 條、Shift+雙擊第 5 條 → 中間 4 條；再雙擊第 6 條 → 接著選到 5 條；雙擊已選的第 3 條 → 取消回到 1 條；單獨雙擊一條 → Follow Flow 選下緣一整排 6 條（停在轉角）、狀態列有數量和走法；面板按 Whole Border → 重選成整圈 18 條（按鈕不會多加點）；這圈是外框 → 不預覽填洞、Enter 不建；切回 Follow Flow → 6 條、記住選擇。跨過轉角雙擊：Follow Flow 選那一邊的整排、Whole Border 選繞過轉角的那段；自己又點過之後換走法只影響下一次；沒有選取時沒有面板。Shift+雙擊的規則：Shift 點 a、Shift 雙擊 d → abcd；單獨雙擊 → 一整條；再雙擊同一條 → 整條取消；兩條線都選起來後雙擊第一條上已選的邊 → 只取消那一條線；雙擊 b 選整條、再雙擊已選的 d → 取消 b～d；不按 Shift 點選著的邊（不會移動）、點空白表面（照樣加點，Ctrl+Z 點和選取一起回來）、點面、點模型外 → 全部取消；不按 Shift 拖選著的邊 → 一起移動、選取還在；Shift 點一條只切換那一條；按選取按鈕不會取消選取。拖點：離得遠跟著游標、靠近吸過去（完全重疊）、1.25 倍還吸著、2 倍放開；吸住時放開 → 合併，沒吸住 → 不合併 |
 | 刀子、面模式切片 / 刪除 / 刪節點、按鍵表（球面） | 點模式右鍵兩下橫切 4×4 → 預覽 4 刀、還沒切，Enter → 4 個 quad 變 8 個、沒有非流形，Ctrl+Z 還原；右鍵拖一條線 = 兩點；Esc 取消；刀線停在面中間 → 只切經過的面、不留懸空的點；角到角經過格點 → 切成 8 個三角形、沒有新點；斜切不經過格點 → 6 刀、7 個切點都在線上（最多偏 0.02px）；擦過格點 → 經過那 3 個點、沒有多出來的點。面模式：右鍵 = 刀子、Enter 切；Alt+左鍵切片（滾輪變密、放開長一圈、Esc 取消）；Ctrl+Shift 拖過 2 個面 → 放開才刪、Ctrl+Z 還原；Ctrl+右鍵刪接兩條線的節點 → 接成一條、Ctrl+Z 還原，T 字的節點 → 三條一起刪。偏好設定的按鍵表有 Tab、Point mode、Face mode，滑鼠的動作才有 Drag 按鈕 |
 | 改按鍵、移動邊 / 面、提示面板、背面剔除（球面） | 預設按鍵不變；刀子改 K、切片改 Shift+Alt 拖曳、Point 的 Shift 改 Alt（停著就預覽補面）、離開改 Q、取消改 X、右鍵點 = 刀子 / 右鍵拖 = 切片、Alt+滾輪改筆刷，都照新的按鍵動作，舊的按鍵不再作用；重複的按鍵標出來；還原一個 / 全部。雙擊判斷：三連擊不會變成兩次雙擊。不按 Shift 點、雙擊邊界的邊 → 選取不變、不移動、不加點；Shift+雙擊 → 一整圈 6 條，按 Whole Border → 18 條；按鈕在最後選的邊旁邊，改過按鍵照樣按得到。拖邊 / 拖面 → 那幾個點一起移動、一個復原步驟；點一下面什麼都不變；Shift 選好上緣 6 條後拖其中一條 → 7 個點一起移動；邊拖到別條邊上 → 兩個點合併。提示面板：拖把手移動、不會拖出視窗、雙擊回原位；拖縮放把手 → 140%（寬度變大、中心不動），Esc 還原，最多 200% / 最少 50%，雙擊回 100%。B 切換視窗的背面剔除和 retopo 材質。背面剔除開著：背對鏡頭的面和它的點停上去都不會亮、點下去在表面加一個點；正面的邊照樣選得到；關掉又選得到 |
+| 面數統計、求解器容錯（平面） | 12×12 互相牽連的網格（舊版會丟 `SVD did not converge` 的大小）0.13 秒解完、段數都是 ≥ 1 的整數，快取後再解 0.8 ms、結果一樣；NaN 矩陣、無限大 / NaN 的長度不會當掉；2×2 格的預覽統計 (306, 577, 272, 544) = 填完的網格；從既有網格的邊界往外長，預覽 (136, 264, 128, 256) = 實際多出來的（共用的邊界點不重複算）；Ctrl+滾輪上下，統計跟著變、再變回來；拖節點時統計跟著畫面上的區域；求解器丟例外時 refresh 不會丟出去、狀態列寫 `preview failed`、載入存起來的導引線（進 Retopo Mode）也沒事，下一次 refresh 就恢復 |
+| 3 → 1 轉接（平面） | 填法本身：9 種段數組合（6/4、4/6、單排、10 對 4、左右那組、12 對 2、2 對 14…）都是一整片四邊形，邊界點數正確，內部點只接 3～5 條邊（沒有 2 條、沒有 6 條以上）；差奇數、單排放不下、兩組對邊都不同 → 做不到。面模式：上下兩條既有網格 6 對 4、4 對 6、左右 8 對 4、10 對 4、12 對 2 → 以前是紅色，現在填得起來、狀態列寫 `3-to-1 1`；填完全是四邊形、沒有非流形 / 沒焊 / 翻面，和兩條網格接成一塊；k 組轉接正好 2k 個接 3 條邊的點、接 5 條邊的點不超過 2k，預覽統計的面數 = 實際；6 對 3（奇數）、側邊只有 1 段的 12 對 2 還是紅色；6 對 6、上邊是自由導引線 → 照一般格子，不插轉接 |
 
 ### 有視窗的 Blender 5.2（自己另開一個，隔離的使用者資料夾，跑完自動關掉）
 
@@ -274,6 +284,8 @@ Precise 的曲線：
   Shift 點 a、Shift 雙擊 d → abcd；不按 Shift 點空白處 → 全部取消；單獨 Shift 雙擊 b → 整條 7 條；再 Shift 雙擊已選的 d → 剩 a 和 efg；
   Shift 雙擊已選的 f → 整條取消；同一條雙擊兩次 → 選起來再取消；不按 Shift 點選著的邊、點模型外 → 全部取消；不按 Shift 拖選著的邊 → 一起移動、選取還在。
 - 側邊欄的 Backface Culling 按鈕：關 / 開差 5 萬多個像素（背面變線框）。薄的模型（像耳朵）背面的大面：關著時游標停上去會亮；開著時不亮，點下去在正面加點。
+- 側邊欄的面數統計（球面，面模式 3×3 條導引線 → 4 個區域）：Mesh 全是 0、After fill (preview) 81 / 144 / 64 / 128；Ctrl+滾輪加密 → 121 / 220 / 100 / 200（+121…）；Enter → Mesh 正好變成 121 / 220 / 100 / 200，下面顯示 No preview to fill；切到點模式只剩 Mesh。
+- 3 → 1 轉接（球面）：上下兩條既有網格 6 段 / 4 段，左右各畫一條導引線 → 預覽填得起來（以前紅色），狀態列 `3-to-1 1`，轉接在正中間；Enter → 10 → 43 面全是四邊形，接成一整塊，內部 2 個接 3 條邊、2 個接 5 條邊的點，其他都是 4 條。
 
 以下是之前版本的紀錄（當時 Tab 是 Free / Precise 切換、Esc / 右鍵會離開工具）：
 
@@ -325,6 +337,11 @@ Alt+左鍵直直畫過額頭的網格和剛拉的那條面 → 預覽 1 圈、96
 - 點模式選一整圈封閉的邊按 Enter 填洞（選的是外框就不填）；面模式在洞裡點一下（或畫一圈圈起來）填洞。填法照洞的形狀選，貼著高模的曲率。
 - 面模式在兩圈封閉的邊界（例如兩次視角切片的結果）之間畫一條導引線，直接預覽 bridge，Enter 建。
 - 視角切片拖曳中，游標旁邊用大大的數字顯示這圈有幾個面。
+- 側邊欄的**面數統計**（頂點、邊、面、三角面），面模式另外顯示填下去之後的數字。
+- 面模式的**3 → 1 轉接**：四邊形對邊被既有網格固定成不同段數（差偶數）時不再變紅，中間插轉接填起來。
+- 修正：同一個網格做到後面，面模式一直加面會越來越卡，最後出現 `SVD did not converge` 被強制退出 Retopo Mode，
+  而且再也進不去。段數求解改成分群、快取、不用會失敗的 SVD；求解出錯也不會關掉工具。
+  （83 個區域的磚牆導引線：每畫一筆從 1.5 秒變 0.2 秒，沒動到時重算從 1.15 秒變 9 ms，填出來的結果完全一樣。）
 
 ### 0.3.0 → 1.0.0
 
@@ -419,6 +436,9 @@ To build the zip yourself, run this from the repo root (it validates the manifes
    the panel (double-click it to put it back) and **drag the corner handle** to resize it (50–200 %, double-click = 100 %).
 6. The sidebar has a **Backface Culling** button (same as B). While it's on, faces seen from behind are drawn as
    wireframe and **can't be picked**: hovering them highlights nothing and a click adds a point on the front instead.
+7. The sidebar shows **mesh stats**: vertices, edges, faces and triangles of the retopo mesh. In Face mode with a preview
+   it adds **After fill (preview)**: the totals after Enter and how many get added (shared borders and points welded to
+   the existing mesh count once). It updates right away on Ctrl+Wheel, new guides and deletes.
 
 Your mesh and unbuilt guides carry over the next time you enter, so you can keep drawing from the old borders.
 
@@ -491,7 +511,12 @@ before the drag. **Free** keeps the strip exactly as you drew it.
 
 Regions fill by corner count: 4 → a grid; 3 and 5–8 → N quads around a center; 2 → split in two; 1 → teardrop;
 0 (round) → a ring of quads plus a grid. All segment counts are solved together so shared edges match and edges on the
-existing mesh keep their counts. A region that can't be filled turns red.
+existing mesh keep their counts. A region that can't be filled turns red. Groups of regions that share no edge are
+solved separately and cached, so lots of guides (or a red region) don't slow down every stroke. When a
+4-corner region's opposite sides are pinned to different counts (e.g. existing mesh borders with 6 and 4 edges), it
+fills with **3-to-1 transitions** in the middle rows instead of turning red (an even difference only; spread over several
+rows when it's large, never two side by side; the status line says `3-to-1 N`). Regions that already match are untouched. If the solver fails, that
+preview is skipped and the status line says `preview failed`; the tool keeps running and can be entered again.
 
 ### View slice (Alt+LMB drag)
 
@@ -522,7 +547,7 @@ quad size. Release builds, Esc cancels.
 
 ### Tests
 
-19 background suites (471 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
+21 background suites (547 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
 Blender window with screenshots. The detailed logs are in the Chinese section (測試結果).
 
 ### Changes in 1.1.0
@@ -540,3 +565,10 @@ Blender window with screenshots. The detailed logs are in the Chinese section (�
 - **Knife** in both modes: RMB points / RMB-drag lines, Enter cuts.
 - Face mode: Alt+LMB slice, Ctrl+Shift delete, Ctrl+RMB delete node, bridge between two rings, click-to-fill holes.
 - A big face count next to the cursor while slicing.
+- Mesh stats in the sidebar (vertices, edges, faces, triangles), plus the totals after filling in Face mode.
+- Face mode **3-to-1 transitions**: a quad region whose opposite sides are pinned to different (even-difference) counts
+  fills instead of turning red.
+- Fix: on a growing mesh Face mode got slower with every new face until `SVD did not converge` threw you out of Retopo
+  Mode, and entering again failed the same way. The count solver now splits the problem into independent groups, caches
+  them and avoids the failing SVD; a solver error no longer stops the tool. (83-region brick guides: 1.5 s → 0.2 s per
+  stroke, 1.15 s → 9 ms for an unchanged refresh, identical fills.)
