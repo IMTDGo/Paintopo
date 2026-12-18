@@ -1,16 +1,20 @@
 schema_version = "1.0.0"
 
 id = "paintopo"
-version = "1.1.0"
+version = "1.2.0"
 name = "Paintopo"
 tagline = "Retopology by drawing with Point and Face modes"
-maintainer = "Paintopo"
+maintainer = "IMTDGo"
 type = "add-on"
+website = "https://github.com/IMTDGo/Paintopo"
 
 blender_version_min = "5.2.0"
 
 license = [
   "SPDX:GPL-3.0-or-later",
+]
+copyright = [
+  "2026 IMTDGo",
 ]
 
 tags = ["Mesh", "Modeling"]

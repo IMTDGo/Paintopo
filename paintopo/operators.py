@@ -1,11 +1,11 @@
-"""Modal 工具（點 / 面兩種模式）、Retopo Mode 的切換、側邊欄面板、3D 視窗標題列的模式選單。
+"""Modal 工具（點 / 面兩種模式）、Retopo Mode 的切換、側邊欄面板。
 
 Retopo Mode：
-  - 側邊欄最上面的按鈕（或標題列模式選單裡的 Retopo Mode）切換；開著的時候標題列的模式選單顯示 Retopo Mode
+  - 側邊欄最上面的按鈕切換（F3 搜尋 Retopo Mode 也可以）；不改 Blender 的標題列
   - 要拓樸的高模放在 Source 欄位：進入時選著 mesh 就直接用它；沒選就等使用者在欄位裡挑
     （從 Outliner 拖進欄位也可以），挑好就開始
   - 新建的 retopo 物件一律放進綠色的「Paintopo」collection
-  - 工具結束（Tab、標題列換別的模式、側邊欄的開關）就離開 Retopo Mode；Esc 和右鍵不會離開
+  - 工具結束（Tab、側邊欄的開關、用 Blender 自己的選單切到別的模式）就離開 Retopo Mode；Esc 和右鍵不會離開
   - 按鍵都可以在偏好設定裡改（keymap.py）：事件先交給 Translator 翻成工具認得的按法
   - 上方的提示介面可以拖著抓把移動（雙擊抓把回到原位）
   - 側邊欄的 Backface Culling：retopo 網格的背面不畫（新加的面不會擋住視線）
@@ -32,7 +32,6 @@ MODES = (
 UNDO_LIMIT = 64
 
 COLLECTION = "Paintopo"
-MESH_MODES = ('OBJECT', 'EDIT', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT')
 RETOPO_ICON = 'MOD_REMESH'
 
 _running = None  # 執行中的工具（同時只會有一個）
@@ -76,7 +75,7 @@ def is_retopo(context=None):
 
 
 def redraw_view3d():
-    """所有 3D 視窗重畫（標題列的模式選單、側邊欄的按鈕跟著變）。"""
+    """所有 3D 視窗重畫（側邊欄的按鈕跟著變）。"""
     try:
         for win in bpy.context.window_manager.windows:
             for area in win.screen.areas:
@@ -492,6 +491,11 @@ class PAINTOPO_OT_draw(bpy.types.Operator):
             raise
 
     def _modal(self, context, event):
+        if getattr(context, "mode", 'OBJECT') != 'OBJECT':
+            # 用 Blender 自己的模式選單、Ctrl+Tab 等切到編輯 / 雕刻…模式：離開 Retopo Mode，
+            # 不然工具手上的網格和編輯模式的網格會互相蓋掉
+            self._finish(context)
+            return {'FINISHED'}
         e = self.dbl.mark(keymap.Ev.of(event))
         co = self._mouse(e)
         self.mouse_co = co
@@ -751,147 +755,6 @@ class PAINTOPO_OT_retopo_mode(bpy.types.Operator):
         return self.invoke(context, None)
 
 
-class PAINTOPO_OT_leave_retopo(bpy.types.Operator):
-    """Leave Retopo Mode and switch the active object to this mode"""
-    bl_idname = "paintopo.leave_retopo"
-    bl_label = "Leave Retopo Mode"
-    bl_options = {'REGISTER', 'INTERNAL'}
-
-    mode: bpy.props.StringProperty(default='OBJECT', options={'SKIP_SAVE'})
-
-    def execute(self, context):
-        leave_retopo(context)
-        obj = context.active_object
-        if obj is not None and self.mode != obj.mode:
-            try:
-                bpy.ops.object.mode_set(mode=self.mode)
-            except (RuntimeError, TypeError) as e:
-                self.report({'WARNING'}, str(e))
-        return {'FINISHED'}
-
-
-class PAINTOPO_MT_mode(bpy.types.Menu):
-    """標題列左上角的模式選單：Blender 的物件模式加上 Retopo Mode。"""
-    bl_idname = "PAINTOPO_MT_mode"
-    bl_label = "Mode"
-
-    def draw(self, context):
-        layout = self.layout
-        on = is_retopo(context)
-        obj = context.active_object
-        if not on:
-            layout.operator_enum("object.mode_set", "mode")
-        else:
-            items = bpy.types.Object.bl_rna.properties["mode"].enum_items
-            kinds = MESH_MODES if obj is not None and obj.type == 'MESH' else ('OBJECT',)
-            for ident in kinds:
-                it = items.get(ident)
-                if it is None:
-                    continue
-                op = layout.operator(PAINTOPO_OT_leave_retopo.bl_idname, text=it.name, icon=it.icon)
-                op.mode = ident
-        layout.separator()
-        layout.operator(PAINTOPO_OT_retopo_mode.bl_idname,
-                        text="Leave Retopo Mode" if on else "Retopo Mode", icon=RETOPO_ICON)
-
-
-# ---------------------------------------------------------------- 3D 視窗標題列：模式選單換成有 Retopo Mode 的
-
-class _LayoutProxy:
-    """把 UILayout 包起來：只攔「object.mode_set 的模式下拉選單」，其他全部照原樣轉給 Blender。"""
-    __slots__ = ("_l",)
-    _WRAP = {"row", "column", "split", "box", "grid_flow", "column_flow"}
-
-    def __init__(self, layout):
-        object.__setattr__(self, "_l", layout)
-
-    def __getattr__(self, name):
-        attr = getattr(self._l, name)
-        if name in _LayoutProxy._WRAP:
-            def wrapped(*a, **k):
-                return _LayoutProxy(attr(*a, **k))
-            return wrapped
-        if name == "operator_menu_enum":
-            layout = self._l
-
-            def mode_menu(op, prop, **k):
-                if op != "object.mode_set" or prop != "mode":
-                    return attr(op, prop, **k)
-                # layout.menu() 在標題列會畫成 View / Select 那種平面的選單（沒有外框）；
-                # prop_with_menu 和原本的 operator_menu_enum 一樣是有外框、有下拉箭頭的按鈕，點了打開我們的選單。
-                # 按鈕上的字和圖示 = paintopo_mode_ui 目前的值（目前的模式 / Retopo Mode）；給 text 會多一個標籤
-                return layout.prop_with_menu(bpy.context.window_manager, "paintopo_mode_ui", text="",
-                                             menu=PAINTOPO_MT_mode.bl_idname)
-            return mode_menu
-        return attr
-
-    def __setattr__(self, name, value):
-        setattr(self._l, name, value)
-
-
-class _HeaderProxy:
-    __slots__ = ("_h", "layout")
-
-    def __init__(self, header):
-        self._h = header
-        self.layout = _LayoutProxy(header.layout)
-
-    def __getattr__(self, name):
-        return getattr(self._h, name)
-
-
-RETOPO_ID = 'PAINTOPO_RETOPO'
-_MODE_ITEMS = []   # 標題列模式按鈕用的 enum：Blender 的物件模式 + Retopo Mode（register 時建）
-_MODE_INDEX = {}
-
-
-def _build_mode_items():
-    _MODE_ITEMS.clear()
-    for i, it in enumerate(bpy.types.Object.bl_rna.properties["mode"].enum_items):
-        _MODE_ITEMS.append((it.identifier, it.name, it.description, it.icon, i))
-    _MODE_ITEMS.append((RETOPO_ID, "Retopo Mode", "Paintopo retopology", RETOPO_ICON, len(_MODE_ITEMS)))
-    _MODE_INDEX.clear()
-    _MODE_INDEX.update({ident: n for ident, _name, _d, _i, n in _MODE_ITEMS})
-
-
-def _mode_ui_get(_wm):
-    """目前的模式（只用來顯示；按鈕的文字和圖示是畫的時候直接給的）。"""
-    try:
-        if is_retopo():
-            return _MODE_INDEX[RETOPO_ID]
-        obj = bpy.context.active_object
-        return _MODE_INDEX.get(obj.mode if obj is not None else 'OBJECT', 0)
-    except (AttributeError, KeyError, ReferenceError):
-        return 0
-
-
-def _mode_ui_set(_wm, _value):
-    pass  # 按鈕只負責打開選單，切模式由選單裡的項目做
-
-
-_header_draw_orig = None
-
-
-def _header_draw(self, context):
-    _header_draw_orig(_HeaderProxy(self), context)
-
-
-def _patch_header():
-    global _header_draw_orig
-    hdr = bpy.types.VIEW3D_HT_header
-    if _header_draw_orig is None and getattr(hdr.draw, "__name__", "") != "_header_draw":
-        _header_draw_orig = hdr.draw
-        hdr.draw = _header_draw
-
-
-def _unpatch_header():
-    global _header_draw_orig
-    hdr = getattr(bpy.types, "VIEW3D_HT_header", None)
-    if hdr is not None and _header_draw_orig is not None and hdr.draw is _header_draw:
-        hdr.draw = _header_draw_orig
-    _header_draw_orig = None
-
-
 class PAINTOPO_PT_panel(bpy.types.Panel):
     bl_label = "Paintopo"
     bl_space_type = 'VIEW_3D'
@@ -905,7 +768,7 @@ class PAINTOPO_PT_panel(bpy.types.Panel):
         waiting = bool(getattr(getattr(context, "window_manager", None), "paintopo_waiting", False))
         on = active is not None or waiting
 
-        # Retopo Mode 開關（標題列的模式選單也會跟著顯示 Retopo Mode）
+        # Retopo Mode 開關
         row = layout.row()
         row.scale_y = 1.6
         row.operator(PAINTOPO_OT_retopo_mode.bl_idname, text="Retopo Mode", icon=RETOPO_ICON, depress=on)
@@ -987,8 +850,7 @@ class PAINTOPO_OT_backface(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (PAINTOPO_OT_draw, PAINTOPO_OT_retopo_mode, PAINTOPO_OT_leave_retopo, PAINTOPO_MT_mode,
-           PAINTOPO_OT_backface, PAINTOPO_PT_panel)
+classes = (PAINTOPO_OT_draw, PAINTOPO_OT_retopo_mode, PAINTOPO_OT_backface, PAINTOPO_PT_panel)
 
 
 def register():
@@ -1006,17 +868,11 @@ def register():
     bpy.types.WindowManager.paintopo_waiting = bpy.props.BoolProperty(
         name="Waiting", default=False, options={'SKIP_SAVE'},
         description="Retopo Mode is on and waits for the mesh to retopologize")
-    _build_mode_items()
-    bpy.types.WindowManager.paintopo_mode_ui = bpy.props.EnumProperty(
-        name="Mode", items=_MODE_ITEMS, get=_mode_ui_get, set=_mode_ui_set, options={'SKIP_SAVE'},
-        description="Object interaction mode, or Paintopo's Retopo Mode")
     for cls in classes:
         bpy.utils.register_class(cls)
-    _patch_header()
 
 
 def unregister():
-    _unpatch_header()
     live = running_tool()
     if live is not None:
         try:
@@ -1025,7 +881,6 @@ def unregister():
             pass
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
-    del bpy.types.WindowManager.paintopo_mode_ui
     del bpy.types.WindowManager.paintopo_waiting
     del bpy.types.Scene.paintopo_source
     del bpy.types.Scene.paintopo_mode

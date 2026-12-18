@@ -11,15 +11,22 @@
 - 兩種模式都有：Alt+左鍵視角切片（沿下刀的地方長一圈面）、右鍵**刀子**（Enter 沿線切開網格）、Ctrl+Shift 標記刪除、
   B 切換**背面剔除**（背對鏡頭的面只剩線框，也選不到）。
 
-兩種模式都在 **Retopo Mode** 裡：側邊欄最上面的開關，或 3D 視窗左上角的模式選單（Object Mode 那個）切換，**按 Tab 離開**。
+兩種模式都在 **Retopo Mode** 裡：用側邊欄（N > Paintopo）最上面的開關切換，**按 Tab 離開**。
 按鍵可以在 Edit > Preferences > Add-ons > Paintopo（展開）裡改。
 
 目標 **Blender 5.2**，以擴充套件（Extension，`blender_manifest.toml`）的格式發佈。
-目前版本 **1.1.0**。
+目前版本 **1.2.0**。
+
+## 教學影片
+
+[![Paintopo 教學影片（2:50）](docs/tutorial.jpg)](https://github.com/IMTDGo/Paintopo/releases/download/v1.1.0/Paintopo-1.1.0-tutorial.mp4)
+
+三分鐘內看完所有功能，左下角即時顯示按到的鍵（畫面文字是英文）。點圖片下載影片（MP4，43 MB），
+[v1.1.0 Release](https://github.com/IMTDGo/Paintopo/releases/tag/v1.1.0) 裡也有。
 
 ## 安裝（Blender 5.2）
 
-到 [Releases](https://github.com/IMTDGo/Paintopo/releases) 下載 `paintopo-1.1.0.zip`（或在 repo 根目錄用下面的指令自己打包），拖進 Blender 視窗，或用
+到 [Releases](https://github.com/IMTDGo/Paintopo/releases) 下載 `paintopo-1.2.0.zip`（或在 repo 根目錄用下面的指令自己打包），拖進 Blender 視窗，或用
 Edit > Preferences > Get Extensions，右上角 ⌄ 選單 > **Install from Disk…**。
 已經裝了舊版的話，直接裝新版會覆蓋，不用先移除；裝完建議重開 Blender。
 
@@ -31,14 +38,14 @@ Edit > Preferences > Get Extensions，右上角 ⌄ 選單 > **Install from Disk
 
 ## 啟動：Retopo Mode
 
-1. 選取高模（或之前建出來的 `<高模>_retopo` 物件），在側邊欄 N > Paintopo 按最上面的 **Retopo Mode**，
-   或在 3D 視窗左上角的模式選單（平常顯示 Object Mode 的那個）選 **Retopo Mode**。
+1. 選取高模（或之前建出來的 `<高模>_retopo` 物件），在側邊欄 N > Paintopo 按最上面的 **Retopo Mode**。
    直接按下面的 **Point / Face** 按鈕也可以，就以那個模式進入；F3 搜尋 "Retopo Mode" 也行。
 2. 進入時選著 mesh 就直接拓樸它，填進按鈕下面的 **Source** 欄位。
    沒選 mesh 的話 Retopo Mode 先開著、Source 欄位變紅等你挑：在欄位裡選，或**從 Outliner 把高模拖進欄位**，挑好就開始。
    工具執行中換 Source 欄位的物件，會存好目前的導引線、換成新的物件重開。
-3. 開著的時候，左上角的模式選單顯示 **Retopo Mode**；從那個選單選 Object / Edit / Sculpt… 會離開 Retopo Mode、切到那個模式。
-   再按一次側邊欄的 Retopo Mode，或按 **Tab** 也會離開。**Esc 和右鍵不會離開**（Esc 是取消、右鍵是刀子）。
+3. 開著的時候側邊欄的 Retopo Mode 按鈕是按下去的狀態。再按一次，或按 **Tab** 就離開；
+   用 Blender 左上角的模式選單（或 Ctrl+Tab）切到 Edit / Sculpt… 也會先離開 Retopo Mode。
+   **Esc 和右鍵不會離開**（Esc 是取消、右鍵是刀子）。
 4. 拓樸時新建的物件（`<高模>_retopo`）一律放進 **Paintopo** collection（Outliner 裡是綠色），沒有就自動建一個。
    已經有 `<高模>_retopo` 的話沿用它（不管它在哪個 collection）。
 5. 進入工具後，3D 視窗會出現**彩色外框**（點：綠、面：藍），上方有一個面板：
@@ -218,7 +225,7 @@ Precise 的曲線：
 
 | 檔案 | 內容 |
 |---|---|
-| `paintopo/operators.py` | Modal operator（模式切換、按鍵分派、Tab 離開、工具內復原、提示面板拖曳 / 縮放、背面剔除）、Retopo Mode（開關、Source 欄位、Paintopo collection、3D 視窗標題列的模式選單）、側邊欄面板、場景設定 |
+| `paintopo/operators.py` | Modal operator（模式切換、按鍵分派、Tab 離開、工具內復原、提示面板拖曳 / 縮放、背面剔除）、Retopo Mode（開關、Source 欄位、Paintopo collection、切到別的模式時自動離開）、側邊欄面板、場景設定 |
 | `paintopo/point_mode.py` | 點模式：補 quad 搜尋、從邊界長面、拖點吸附、Shift 複選邊界的邊（Maya 雙擊、Follow Flow / Whole Border、選取面板）/ 一起擠出 / 接到別的邊界 / 填洞、edge loop、標記刪除、平滑筆刷（含邊界） |
 | `paintopo/knife.py` | 兩種模式共用的刀子：點、刀線和網格的交點、經過頂點、預覽、沿線切開 |
 | `paintopo/mesh_tools.py` | 兩種模式共用的拾取（點 / 邊 / 面）和 Ctrl+Shift 標記刪除 |
@@ -236,11 +243,11 @@ Precise 的曲線：
 | `paintopo/draw.py` | GPU 繪製：3D 疊圖、模式外框、上方面板（鍵帽 / 滑鼠圖示、拖曳把手、縮放把手；預設避開標題列 / 工具列 / 側邊欄） |
 | `paintopo/blender_manifest.toml` | Blender 5.2 擴充套件描述檔 |
 
-## 測試結果（2026-12-17）
+## 測試結果（2026-12-18）
 
 ### 背景 Blender 5.2（隔離的使用者資料夾）
 
-模擬滑鼠事件（假視角）跑的自動測試，21 組共 547 項全部通過：
+模擬滑鼠事件（假視角）跑的自動測試，22 組共 545 項全部通過：
 
 | 測試 | 內容 |
 |---|---|
@@ -259,7 +266,8 @@ Precise 的曲線：
 | 填面（重現使用者截圖） | 上方一排舊網格、兩個貼在網格邊界頂點上的節點拉出 5 個區域；密度從 0.06 掃到 0.0066（22 段），5 個區域每一段都填得起來；貼在 1 段網格邊上的三角形改當四邊形填 |
 | 點模式選邊、擠出、填洞（球面） | Shift 停在邊界的邊上會亮；Shift+點 → 選取（不長面）、再點一條加選、點已選的取消；Shift+雙擊第 5 條 → 和最近的已選邊之間全選（4 條）。拖 4 條已選的邊 → Free 預覽 2 排、拖曳中不建，放開 → 8 個 quad、朝外、貼在表面、一個復原步驟、選取清掉；Ctrl+Z → 面拿掉、選取回來。拖到下面那塊的上緣 → Precise（接 4 條邊），放開 → 4 排 × 4 個 quad，兩邊的邊界都沒有多出點，下面那塊有 4 條邊變成內部邊。拖到只有 2 條直邊的小塊 → 「can't take」、維持 Free；Esc 取消、不建。Esc 清掉選取。中間挖 2×2 的洞 → Shift+雙擊：Follow Flow 停在洞的轉角（一邊 2 條），按面板的 Whole Border → 重選成整圈 8 條（按鈕不會多加點）、預覽 4 個 quad、Enter 填，只剩外框；16 段的圓洞 → 32 個 quad 貼在球面上；15 段 → 奇數、不填 |
 | 面模式 bridge、填洞（圓柱、球面） | 兩次切片長出的兩圈（各 31 段）之間畫一條線 → bridge 預覽 31 × 12 個 quad，Enter 建，只剩兩圈外緣、沒有非流形、貼在圓柱上，導引線用掉，Ctrl+Z 還原；31 vs 27 段 → 中間轉接、全是 quad；31 vs 30 → 紅線、狀態列寫「odd difference」、Enter 不建。點模式雙擊選上面那圈的下緣（31 條）拖到下面那圈 → Precise 整圈，放開接成管子。球面上一圈面圍出的扁洞：點洞裡 → 填洞預覽，再點 → 取消；畫一圈圈起來 → 也標起來、不留導引線；Enter → 只剩外框、全是 quad；Ctrl+Z 洞和標記都回來；點網格外面不會標；存檔再讀回標記還在 |
-| Retopo Mode（介面） | 註冊後標題列的 draw 包起來、反註冊還原、重新註冊不會包兩次；模式下拉選單換成有外框的下拉按鈕（`prop_with_menu`，和 Blender 原本的一樣），按下去是我們的選單；關著時顯示 Object Mode、開著時顯示 Retopo Mode，其他選單、屬性照轉；選單開著時列出離開並切到 Object / Edit / Sculpt…，關著時是 Blender 的模式清單 + Retopo Mode；側邊欄第一個是 Retopo Mode 開關，Source 欄位在 Point / Face 下面，等待中欄位變紅、提示從 Outliner 拖進來；欄位只收 mesh、不收 retopo 物件，放進 retopo 物件會換成它的高模；新的 retopo 物件放進綠色的 Paintopo collection（被拿掉會再掛回場景），再進來沿用同一個物件 |
+| Retopo Mode（介面） | 註冊、反註冊、再註冊都不動 Blender 的標題列（`VIEW3D_HT_header.draw` 還是 Blender 自己的），沒有模式選單、模式 enum 留下來；側邊欄第一個是 Retopo Mode 開關，Source 欄位在 Point / Face 下面，等待中欄位變紅、提示從 Outliner 拖進來；欄位只收 mesh、不收 retopo 物件，放進 retopo 物件會換成它的高模；新的 retopo 物件放進綠色的 Paintopo collection（被拿掉會再掛回場景），再進來沿用同一個物件 |
+| 切到別的模式就離開 | 工具執行中 context 變成 Edit / Sculpt / Vertex Paint → 工具結束、離開 Retopo Mode；Object Mode 照常執行 |
 | Maya 雙擊選取、吸附（球面） | 7×3 的一塊：Shift+點第 2 條、Shift+雙擊第 5 條 → 中間 4 條；再雙擊第 6 條 → 接著選到 5 條；雙擊已選的第 3 條 → 取消回到 1 條；單獨雙擊一條 → Follow Flow 選下緣一整排 6 條（停在轉角）、狀態列有數量和走法；面板按 Whole Border → 重選成整圈 18 條（按鈕不會多加點）；這圈是外框 → 不預覽填洞、Enter 不建；切回 Follow Flow → 6 條、記住選擇。跨過轉角雙擊：Follow Flow 選那一邊的整排、Whole Border 選繞過轉角的那段；自己又點過之後換走法只影響下一次；沒有選取時沒有面板。Shift+雙擊的規則：Shift 點 a、Shift 雙擊 d → abcd；單獨雙擊 → 一整條；再雙擊同一條 → 整條取消；兩條線都選起來後雙擊第一條上已選的邊 → 只取消那一條線；雙擊 b 選整條、再雙擊已選的 d → 取消 b～d；不按 Shift 點選著的邊（不會移動）、點空白表面（照樣加點，Ctrl+Z 點和選取一起回來）、點面、點模型外 → 全部取消；不按 Shift 拖選著的邊 → 一起移動、選取還在；Shift 點一條只切換那一條；按選取按鈕不會取消選取。拖點：離得遠跟著游標、靠近吸過去（完全重疊）、1.25 倍還吸著、2 倍放開；吸住時放開 → 合併，沒吸住 → 不合併 |
 | 刀子、面模式切片 / 刪除 / 刪節點、按鍵表（球面） | 點模式右鍵兩下橫切 4×4 → 預覽 4 刀、還沒切，Enter → 4 個 quad 變 8 個、沒有非流形，Ctrl+Z 還原；右鍵拖一條線 = 兩點；Esc 取消；刀線停在面中間 → 只切經過的面、不留懸空的點；角到角經過格點 → 切成 8 個三角形、沒有新點；斜切不經過格點 → 6 刀、7 個切點都在線上（最多偏 0.02px）；擦過格點 → 經過那 3 個點、沒有多出來的點。面模式：右鍵 = 刀子、Enter 切；Alt+左鍵切片（滾輪變密、放開長一圈、Esc 取消）；Ctrl+Shift 拖過 2 個面 → 放開才刪、Ctrl+Z 還原；Ctrl+右鍵刪接兩條線的節點 → 接成一條、Ctrl+Z 還原，T 字的節點 → 三條一起刪。偏好設定的按鍵表有 Tab、Point mode、Face mode，滑鼠的動作才有 Drag 按鈕 |
 | 改按鍵、移動邊 / 面、提示面板、背面剔除（球面） | 預設按鍵不變；刀子改 K、切片改 Shift+Alt 拖曳、Point 的 Shift 改 Alt（停著就預覽補面）、離開改 Q、取消改 X、右鍵點 = 刀子 / 右鍵拖 = 切片、Alt+滾輪改筆刷，都照新的按鍵動作，舊的按鍵不再作用；重複的按鍵標出來；還原一個 / 全部。雙擊判斷：三連擊不會變成兩次雙擊。不按 Shift 點、雙擊邊界的邊 → 選取不變、不移動、不加點；Shift+雙擊 → 一整圈 6 條，按 Whole Border → 18 條；按鈕在最後選的邊旁邊，改過按鍵照樣按得到。拖邊 / 拖面 → 那幾個點一起移動、一個復原步驟；點一下面什麼都不變；Shift 選好上緣 6 條後拖其中一條 → 7 個點一起移動；邊拖到別條邊上 → 兩個點合併。提示面板：拖把手移動、不會拖出視窗、雙擊回原位；拖縮放把手 → 140%（寬度變大、中心不動），Esc 還原，最多 200% / 最少 50%，雙擊回 100%。B 切換視窗的背面剔除和 retopo 材質。背面剔除開著：背對鏡頭的面和它的點停上去都不會亮、點下去在表面加一個點；正面的邊照樣選得到；關掉又選得到 |
@@ -267,6 +275,10 @@ Precise 的曲線：
 | 3 → 1 轉接（平面） | 填法本身：9 種段數組合（6/4、4/6、單排、10 對 4、左右那組、12 對 2、2 對 14…）都是一整片四邊形，邊界點數正確，內部點只接 3～5 條邊（沒有 2 條、沒有 6 條以上）；差奇數、單排放不下、兩組對邊都不同 → 做不到。面模式：上下兩條既有網格 6 對 4、4 對 6、左右 8 對 4、10 對 4、12 對 2 → 以前是紅色，現在填得起來、狀態列寫 `3-to-1 1`；填完全是四邊形、沒有非流形 / 沒焊 / 翻面，和兩條網格接成一塊；k 組轉接正好 2k 個接 3 條邊的點、接 5 條邊的點不超過 2k，預覽統計的面數 = 實際；6 對 3（奇數）、側邊只有 1 段的 12 對 2 還是紅色；6 對 6、上邊是自由導引線 → 照一般格子，不插轉接 |
 
 ### 有視窗的 Blender 5.2（自己另開一個，隔離的使用者資料夾，跑完自動關掉）
+
+**1.2.0（裝好的 zip，視窗 2800×1600）**：標題列左上角是 Blender 原本的 `Object Mode ⌄`，開著 Retopo Mode 時也一樣；
+側邊欄的 Retopo Mode 按鈕進入 → 工具執行；用 Blender 自己的模式切換進編輯模式 → 下一個事件工具就結束、離開 Retopo Mode；
+再進入、按 Tab → 離開。
 
 **1.1.0（裝好的 `paintopo-1.1.0.zip`，視窗 2800×1600、介面縮放 2，真的畫面截圖）**：
 
@@ -316,6 +328,12 @@ Alt+左鍵直直畫過額頭的網格和剛拉的那條面 → 預覽 1 圈、96
   拖到一半 → Free 綠色預覽 155 面；拖到下面那圈 → Precise 藍色預覽 359 面（31 → 23 中間轉接）；Esc → 取消、選取還在，再 Esc → 清掉選取、工具還在；
   面模式在兩圈之間畫一條線 → bridge 預覽（和一般區域一樣的格線），Enter → 54 → 390 面；從標題列模式選單選 Object Mode → 離開，選單變回 Object Mode；
   選著圓柱按 Retopo Mode → 直接開始、欄位填好，再按一次 → 離開。整個過程視窗真的重畫標題列沒有錯誤訊息。
+
+### 1.1.0 → 1.2.0
+
+- 為了上架 Blender Extensions 平台：**拿掉 3D 視窗左上角模式選單裡的 Retopo Mode**（以前是把 Blender 的標題列換掉），
+  只留側邊欄的開關、Point / Face 按鈕和 F3。用 Blender 自己的模式選單或 Ctrl+Tab 切到別的模式時，會自動離開 Retopo Mode。
+- `blender_manifest.toml` 補上 website、copyright，maintainer 改成 IMTDGo；拿掉舊式的 `bl_info`。
 
 ### 1.0.0 → 1.1.0
 
@@ -380,7 +398,7 @@ Alt+左鍵直直畫過額頭的網格和剛拉的那條面 → 預覽 1 圈、96
 - 沒有對稱、Edge Flow、Circle Loop。
 - 刀子只切 retopo 網格、只切看得到的面，不切高模。
 - 面模式的區域如果橫越很深的凹槽（例如猴頭眉心），凹槽旁那一格會被拉扯；沿凹槽畫邊界比較好。
-- Retopo Mode 不是 Blender 真的物件模式（外掛沒辦法新增），是工具執行中把左上角的模式選單換成顯示 Retopo Mode；Blender 自己的狀態還是 Object Mode。
+- Retopo Mode 不是 Blender 真的物件模式（外掛沒辦法新增），只在側邊欄切換；左上角的模式選單照樣顯示 Object Mode。
 - Bridge、填洞、選一整圈擠出接到另一圈：兩邊段數差奇數時沒辦法全用 quad，不會建。
 - 刪掉兩側都有面的單一條邊會變成六邊形（Maya 的刪邊也是這樣）；要回到四邊形就把整圈 loop 都標起來。
 - 視窗小、介面縮放大時，上方面板會蓋到模型上緣；可以把它拖開、縮小，或點目前的分頁收起說明。
@@ -396,7 +414,7 @@ GPL-3.0-or-later，全文見 [LICENSE](LICENSE)（和 `paintopo/blender_manifest
 [中文](#paintopo) | **English**
 
 Paintopo is a retopology extension for **Blender 5.2**: you draw the new topology straight onto the high-poly model.
-Current version **1.1.0**, released as a Blender extension (`blender_manifest.toml`). License: GPL-3.0-or-later.
+Current version **1.2.0**, released as a Blender extension (`blender_manifest.toml`). License: GPL-3.0-or-later.
 
 Two modes, both inside **Retopo Mode**:
 
@@ -408,9 +426,16 @@ Two modes, both inside **Retopo Mode**:
 - Both modes: Alt+LMB view slice (a ring of quads round the model), RMB **knife** (Enter cuts), Ctrl+Shift mark-and-delete,
   B toggles **backface culling** (faces seen from behind become wireframe and can't be picked).
 
+### Tutorial video
+
+[![Paintopo tutorial video (2:50)](docs/tutorial.jpg)](https://github.com/IMTDGo/Paintopo/releases/download/v1.1.0/Paintopo-1.1.0-tutorial.mp4)
+
+Every feature in under three minutes, with the keys being pressed shown live at the bottom-left. Click the image to
+download the video (MP4, 43 MB); it's also on the [v1.1.0 release](https://github.com/IMTDGo/Paintopo/releases/tag/v1.1.0).
+
 ### Install
 
-Download `paintopo-1.1.0.zip` from [Releases](https://github.com/IMTDGo/Paintopo/releases) and drag it into Blender, or use
+Download `paintopo-1.2.0.zip` from [Releases](https://github.com/IMTDGo/Paintopo/releases) and drag it into Blender, or use
 Edit > Preferences > Get Extensions > ⌄ (top right) > **Install from Disk…**.
 Installing over an older version replaces it; restart Blender afterwards.
 
@@ -423,12 +448,12 @@ To build the zip yourself, run this from the repo root (it validates the manifes
 ### Retopo Mode
 
 1. Select the high-poly mesh (or an existing `<name>_retopo` object) and press **Retopo Mode** at the top of the sidebar
-   (N > Paintopo), or pick **Retopo Mode** in the 3D Viewport's mode dropdown (the one that says Object Mode).
-   The **Point / Face** buttons enter in that mode; F3 "Retopo Mode" works too.
+   (N > Paintopo). The **Point / Face** buttons enter in that mode; F3 "Retopo Mode" works too.
 2. With no mesh selected, Retopo Mode waits and the **Source** field turns red: pick the mesh there or drag it in from
    the Outliner. Changing the Source while the tool runs saves the guides and restarts on the new object.
-3. While it runs, the mode dropdown shows **Retopo Mode**. Leave with **Tab**, the sidebar toggle, or by picking another
-   mode in the dropdown. **Esc and right-click never leave** (Esc cancels, right-click is the knife).
+3. While it runs, the sidebar's Retopo Mode button stays pressed. Leave with **Tab** or the sidebar toggle; switching to
+   Edit / Sculpt… with Blender's own mode menu (or Ctrl+Tab) leaves it too. **Esc and right-click never leave** (Esc
+   cancels, right-click is the knife).
 4. New retopo objects (`<name>_retopo`) go into the green **Paintopo** collection.
 5. The viewport gets a colored frame (Point green, Face blue) and a panel at the top with the mode tabs, the status line
    and the keys for the current mode, drawn as key caps and mouse icons (`hold` = hold the key, dashed arrow = drag,
@@ -538,7 +563,8 @@ quad size. Release builds, Esc cancels.
 ### Known limitations
 
 - No symmetry, Edge Flow or Circle Loop.
-- Retopo Mode isn't a real Blender object mode (add-ons can't add one); Blender itself stays in Object Mode.
+- Retopo Mode isn't a real Blender object mode (add-ons can't add one); it lives in the sidebar and Blender's mode menu
+  keeps showing Object Mode.
 - Bridges, hole fills and ring-to-ring joins need an even difference in edge counts to stay all quads.
 - The knife cuts the retopo mesh only, and only the faces you can see.
 - Deleting a single edge between two faces leaves a hexagon (as in Maya); mark the whole loop to remove a loop.
@@ -547,8 +573,15 @@ quad size. Release builds, Esc cancels.
 
 ### Tests
 
-21 background suites (547 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
+22 background suites (545 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
 Blender window with screenshots. The detailed logs are in the Chinese section (測試結果).
+
+### Changes in 1.2.0
+
+- For the Blender Extensions platform: **Retopo Mode is no longer added to the viewport's mode menu** (that replaced
+  Blender's header drawing). Use the sidebar toggle, the Point / Face buttons or F3. Switching to another mode with
+  Blender's own mode menu or Ctrl+Tab leaves Retopo Mode.
+- `blender_manifest.toml` gains website and copyright, maintainer is IMTDGo; the legacy `bl_info` is gone.
 
 ### Changes in 1.1.0
 
