@@ -14,17 +14,16 @@
 兩種模式都在 **Retopo Mode** 裡：用側邊欄（N > Paintopo）最上面的開關切換，**按 Tab 離開**。
 按鍵可以在 Edit > Preferences > Add-ons > Paintopo（展開）裡改。
 
-目標 **Blender 5.2**，以擴充套件（Extension，`blender_manifest.toml`）的格式發佈。
+支援 **Blender 5.2 以上**（5.2、5.3 測試過），以擴充套件（Extension，`blender_manifest.toml`）的格式發佈。
 目前版本 **1.2.0**。
 
 ## 教學影片
 
-[![Paintopo 教學影片（2:50）](docs/tutorial.jpg)](https://github.com/IMTDGo/Paintopo/releases/download/v1.1.0/Paintopo-1.1.0-tutorial.mp4)
+三分鐘內看完所有功能，左下角即時顯示按到的鍵（畫面文字是英文）。
 
-三分鐘內看完所有功能，左下角即時顯示按到的鍵（畫面文字是英文）。點圖片下載影片（MP4，43 MB），
-[v1.1.0 Release](https://github.com/IMTDGo/Paintopo/releases/tag/v1.1.0) 裡也有。
+https://github.com/user-attachments/assets/306a5a6b-322d-4335-b474-36623a7e30f9
 
-## 安裝（Blender 5.2）
+## 安裝（Blender 5.2 以上）
 
 到 [Releases](https://github.com/IMTDGo/Paintopo/releases) 下載 `paintopo-1.2.0.zip`（或在 repo 根目錄用下面的指令自己打包），拖進 Blender 視窗，或用
 Edit > Preferences > Get Extensions，右上角 ⌄ 選單 > **Install from Disk…**。
@@ -241,7 +240,7 @@ Precise 的曲線：
 | `paintopo/retopo.py` | retopo 網格（bmesh）：快照復原、可見頂點、邊界迴圈、寫入與焊接、平滑（邊界用 Taubin） |
 | `paintopo/capture.py` | 視角換算（含介面縮放）、滑鼠筆畫擷取 |
 | `paintopo/draw.py` | GPU 繪製：3D 疊圖、模式外框、上方面板（鍵帽 / 滑鼠圖示、拖曳把手、縮放把手；預設避開標題列 / 工具列 / 側邊欄） |
-| `paintopo/blender_manifest.toml` | Blender 5.2 擴充套件描述檔 |
+| `paintopo/blender_manifest.toml` | Blender 擴充套件描述檔 |
 
 ## 測試結果（2026-12-18）
 
@@ -413,7 +412,7 @@ GPL-3.0-or-later，全文見 [LICENSE](LICENSE)（和 `paintopo/blender_manifest
 
 [中文](#paintopo) | **English**
 
-Paintopo is a retopology extension for **Blender 5.2**: you draw the new topology straight onto the high-poly model.
+Paintopo is a retopology extension for **Blender 5.2 and later** (tested on 5.2 and 5.3): you draw the new topology straight onto the high-poly model.
 Current version **1.2.0**, released as a Blender extension (`blender_manifest.toml`). License: GPL-3.0-or-later.
 
 Two modes, both inside **Retopo Mode**:
@@ -428,12 +427,11 @@ Two modes, both inside **Retopo Mode**:
 
 ### Tutorial video
 
-[![Paintopo tutorial video (2:50)](docs/tutorial.jpg)](https://github.com/IMTDGo/Paintopo/releases/download/v1.1.0/Paintopo-1.1.0-tutorial.mp4)
+Every feature in under three minutes, with the keys being pressed shown live at the bottom-left.
 
-Every feature in under three minutes, with the keys being pressed shown live at the bottom-left. Click the image to
-download the video (MP4, 43 MB); it's also on the [v1.1.0 release](https://github.com/IMTDGo/Paintopo/releases/tag/v1.1.0).
+https://github.com/user-attachments/assets/306a5a6b-322d-4335-b474-36623a7e30f9
 
-### Install
+### Install (Blender 5.2 and later)
 
 Download `paintopo-1.2.0.zip` from [Releases](https://github.com/IMTDGo/Paintopo/releases) and drag it into Blender, or use
 Edit > Preferences > Get Extensions > ⌄ (top right) > **Install from Disk…**.
