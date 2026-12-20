@@ -1,11 +1,15 @@
-"""視角切片（點模式、面模式的 Alt+左鍵拖曳）：沿著畫的那條線、朝攝影機看的方向切過高模，在下刀的地方長一圈面。
+"""View slice (Alt+LMB drag in Point mode and Face mode): cuts through the high-poly along the drawn line, in the
+direction the camera looks, and grows a ring of faces where the cut goes.
 
-畫一條線 a→b，切面 = 包含 a、b 兩條視線的平面（透視：過眼睛的扇形；正交：沿著看的方向）。
-  - 切面和高模的交線一整圈（繞到背面接回來）；高模有開口的話是一段，到開口為止
-  - 只圍線經過的那幾圈：線底下看得到的高模在哪一圈上就圍哪一圈；
-    好幾個獨立的部分（好幾根柱子）線都畫過的話，各自一圈
-  - 每圈照密度（quad 大小）等距取點，沿著表面往切口兩側各推半個 quad → 一排正方形的 quad，切口在這排面的正中間；
-    不動既有的網格
+Draw a line a→b; the cutting plane = the plane holding the two view rays through a and b (perspective: a fan
+through the eye; orthographic: along the view direction).
+  - The cutting plane meets the high-poly in a full loop (round the back and closed again); where the high-poly has
+    an opening it is an open piece that ends at the opening
+  - Only the loops the line passes over get a ring: whichever loop the visible high-poly under the line lies on;
+    when the line is drawn across several separate parts (several pillars), each gets its own ring
+  - Each loop gets points at equal spacing set by the density (quad size), pushed half a quad along the surface to
+    either side of the cut → one row of square quads with the cut running down the middle of the row;
+    the existing mesh is not touched
 """
 
 import blf
@@ -18,16 +22,18 @@ MIN_POINTS = 3
 
 
 class SlicePlan:
-    """放開前先算好的結果：預覽和實際建立用同一份。"""
+    """The result worked out before release: the preview and the actual build use the same one."""
 
     __slots__ = ("origin", "normal", "loops", "points", "segments")
 
     def __init__(self, origin, normal):
         self.origin = origin
         self.normal = normal
-        self.loops = []       # [(切口這側的點 [Vector], 另一側的點 [Vector], 封閉)]，世界座標，一一對應
-        self.points = []      # 預覽：所有點
-        self.segments = []    # 預覽：所有邊（成對的世界座標）
+        # [(points on one side of the cut [Vector], points on the other side [Vector], closed)], world space,
+        # matched one to one
+        self.loops = []
+        self.points = []      # preview: all points
+        self.segments = []    # preview: all edges (pairs of world-space points)
 
     @property
     def faces(self):
@@ -39,7 +45,7 @@ class SlicePlan:
 
 
 def plane_from_line(view, a, b):
-    """螢幕上的線 a→b → 切面 (點, 法線)，世界座標；a、b 太近時 None。"""
+    """Screen line a→b → cutting plane (point, normal) in world space; None when a and b are too close."""
     if (b - a).length < 1.0:
         return None
     oa, da = view.ray(a)
@@ -52,19 +58,20 @@ def plane_from_line(view, a, b):
 
 
 def sections(surface, origin, normal):
-    """切面和高模的交線：[(np.ndarray (k, 3) 世界座標, 封閉)]。
+    """Intersection of the cutting plane with the high-poly: [(np.ndarray (k, 3) in world space, closed)].
 
-    三角形的頂點分在切面兩側時，剛好有兩條邊被切到；相鄰的三角形共用被切到的邊，串起來就是交線。
+    A triangle with vertices on both sides of the plane has exactly two edges cut; adjacent triangles share a cut
+    edge, and chaining them gives the intersection line.
     """
     V, T = surface.tri_arrays()
     if len(T) == 0:
         return []
     mw = np.array(surface.mw, dtype=np.float64)
     m3, tr = mw[:3, :3], mw[:3, 3]
-    n_l = m3.T @ np.array(normal, dtype=np.float64)   # 切面轉進局部座標
+    n_l = m3.T @ np.array(normal, dtype=np.float64)   # cutting plane converted to local space
     o_l = np.array(surface.imw @ origin, dtype=np.float64)
     d = (V - o_l) @ n_l
-    d[np.abs(d) < 1e-12] = 1e-12                      # 剛好在切面上的頂點當成正側
+    d[np.abs(d) < 1e-12] = 1e-12                      # vertices exactly on the plane count as the positive side
     side = d > 0.0
     st = side[T]
     hit = st.any(axis=1) & ~st.all(axis=1)
@@ -77,15 +84,15 @@ def sections(surface, origin, normal):
     eb = np.stack((tc[:, 1], tc[:, 2], tc[:, 0]), axis=1).astype(np.int64)
     cross = np.stack((sc[:, 0] != sc[:, 1], sc[:, 1] != sc[:, 2], sc[:, 2] != sc[:, 0]), axis=1)
     keys = np.minimum(ea, eb) * nv + np.maximum(ea, eb)
-    kc = keys[cross].reshape(-1, 2)                    # 每個三角形剛好兩條
+    kc = keys[cross].reshape(-1, 2)                    # exactly two per triangle
     uniq, inv = np.unique(kc, return_inverse=True)
     inv = inv.reshape(-1, 2)
     i, j = uniq // nv, uniq % nv
     t = d[i] / (d[i] - d[j])
     pts = V[i] + (V[j] - V[i]) * t[:, None]
-    pts = pts @ m3.T + tr                              # 世界座標
+    pts = pts @ m3.T + tr                              # world space
 
-    # 串起來：每條被切到的邊連著兩個三角形（開口 / 非流形的地方例外）
+    # Chain them: every cut edge joins two triangles (openings / non-manifold places are the exception)
     pairs = inv.tolist()
     adj = [[] for _ in range(len(uniq))]
     for r, (e1, e2) in enumerate(pairs):
@@ -133,7 +140,7 @@ def sections(surface, origin, normal):
 
 
 def _seg_dist(p, A, B):
-    """點 p 到每段 A→B 的距離和參數 t。"""
+    """Distance from point p to every segment A→B, and the parameter t."""
     ab = B - A
     L2 = np.einsum("ij,ij->i", ab, ab)
     t = np.clip(np.einsum("ij,ij->i", p - A, ab) / np.maximum(L2, 1e-30), 0.0, 1.0)
@@ -142,7 +149,9 @@ def _seg_dist(p, A, B):
 
 
 def _resample(P, closed, step, start):
-    """等弧長放點：封閉的從 start（弧長）開始一圈 N 個；開放的頭到尾 N+1 個。"""
+    """Place points at equal arc length: a closed loop gets N of them, starting at start (an arc length); an open
+    one gets N+1, from end to end.
+    """
     Q = np.vstack((P, P[:1])) if closed else P
     seg = np.linalg.norm(np.diff(Q, axis=0), axis=1)
     cum = np.concatenate(([0.0], np.cumsum(seg)))
@@ -160,7 +169,9 @@ def _resample(P, closed, step, start):
 
 
 def plan(surface, origin, normal, picks, step):
-    """picks：線底下打到高模的點（世界座標），決定圍哪幾圈。沒有可圍的回傳 None。"""
+    """picks: where the line hits the high-poly (world space); they decide which loops get a ring. Returns None when
+    there is nothing to put a ring on.
+    """
     if not picks or step <= 0.0:
         return None
     secs = sections(surface, origin, normal)
@@ -179,7 +190,7 @@ def plan(surface, origin, normal, picks, step):
         return None
     A, B, owner, starts = np.vstack(A), np.vstack(B), np.concatenate(owner), np.concatenate(starts)
     tol = surface.size * 1e-3
-    chosen = {}  # 哪一圈 -> 線第一次經過的位置（弧長），從那裡開始放點
+    chosen = {}  # which loop -> where the line first passes it (arc length); points are placed starting there
     for h in picks:
         dist, t = _seg_dist(np.array(h, dtype=np.float64), A, B)
         i = int(np.argmin(dist))
@@ -213,9 +224,10 @@ def plan(surface, origin, normal, picks, step):
 
 
 def _band(surface, mid, closed, normal, half):
-    """切口上的點 mid 沿著表面往兩側各推 half：回傳兩側的點 (A, B)。
+    """Push the cut points mid by half along the surface to each side: returns the points of both sides (A, B).
 
-    推的方向 = 表面法線 × 切口的走向（在表面上、垂直於切口），統一朝切面法線那一側（A）。
+    Push direction = surface normal × direction of the cut (on the surface, perpendicular to the cut), always
+    turned toward the side of the cutting plane's normal (A).
     """
     n = len(mid)
     A, B = [], []
@@ -247,7 +259,9 @@ def _band(surface, mid, closed, normal, half):
 
 
 def apply(rm, pl, surface):
-    """建立兩側的點和中間那排 quad（每圈各自一排）。回傳新增的面數。"""
+    """Create the points of both sides and the row of quads between them (one row per loop). Returns the number of
+    faces added.
+    """
     n = 0
     for A, B, closed in pl.loops:
         va = [rm.new_vert(p) for p in A]
@@ -262,11 +276,12 @@ def apply(rm, pl, surface):
 
 
 # ---------------------------------------------------------------------------
-# 拖曳手勢（點模式、面模式共用）：Alt+左鍵按下 → 拖 → 放開建立；滾輪調密度；Esc / 右鍵取消
-# 狀態放在一個 dict：{"kind": "slice", "a", "b", "plan", "plane", "front", "back", "front_pts"}
+# Drag gesture (shared by Point mode and Face mode): Alt+LMB press → drag → release builds; the wheel changes
+# the density; Esc / RMB cancels
+# The state is kept in one dict: {"kind": "slice", "a", "b", "plan", "plane", "front", "back", "front_pts"}
 # ---------------------------------------------------------------------------
 
-SLICE_MIN_PX = 8.0     # 拖曳短於這個長度不切
+SLICE_MIN_PX = 8.0     # a drag shorter than this does not cut
 
 
 def gesture_begin(co):
@@ -274,7 +289,7 @@ def gesture_begin(co):
 
 
 def gesture_update(ctx, dr, scale, co=None):
-    """游標移到 co（None = 只重算，例如滾輪調了密度）。scale：quad 大小的倍率。"""
+    """Cursor moved to co (None = just recompute, e.g. the wheel changed the density). scale: quad size multiplier."""
     if co is not None:
         dr["b"] = co.copy()
     a, b = dr["a"], dr["b"]
@@ -285,7 +300,7 @@ def gesture_update(ctx, dr, scale, co=None):
     if dr["plane"] is None:
         dr["plan"] = None
         return
-    # 線底下打到高模的點：決定圍哪幾圈
+    # Where the line hits the high-poly: decides which loops get a ring
     n = max(2, int((b - a).length / ctx.view.px(4.0)) + 1)
     picks = []
     for k in range(n + 1):
@@ -296,7 +311,7 @@ def gesture_update(ctx, dr, scale, co=None):
     pl = dr["plan"]
     if pl is None:
         return
-    # 背面（被高模擋住）的邊畫淡一點
+    # Edges on the back (hidden behind the high-poly) are drawn fainter
     view, surf, tol = ctx.view, ctx.surface, ctx.tol
     seen_pt = {}
 
@@ -315,7 +330,7 @@ def gesture_update(ctx, dr, scale, co=None):
 
 
 def gesture_wheel(scale, up):
-    """滾輪：點的間距（往上 = 密）。回傳新的倍率。"""
+    """Wheel: point spacing (up = denser). Returns the new multiplier."""
     return min(8.0, max(0.125, scale * (0.85 if up else 1 / 0.85)))
 
 
@@ -329,7 +344,7 @@ def gesture_status(ctx, dr, scale):
 
 
 def gesture_draw(p, dr):
-    """3D：黃線 = 要長的那圈面（模型背面那段淡一點）；白點 = 點。"""
+    """3D: yellow lines = the ring of faces to grow (fainter on the back of the model); white dots = the points."""
     if dr["plan"] is None:
         return
     p.lines(dr.get("back", []), (COLOR_LOOP[0], COLOR_LOOP[1], COLOR_LOOP[2], 0.3), 2.0)
@@ -338,7 +353,9 @@ def gesture_draw(p, dr):
 
 
 def gesture_draw_2d(p, ctx, dr):
-    """2D：畫的那條線（白）、往兩邊延長的淡線 = 切面在螢幕上的位置、游標旁的面數。"""
+    """2D: the drawn line (white), its faint extensions on both sides = where the cutting plane lies on screen, and
+    the face count next to the cursor.
+    """
     a, b = dr["a"], dr["b"]
     if (b - a).length >= 1.0:
         d = (b - a).normalized() * (ctx.view.region.width + ctx.view.region.height)
@@ -349,7 +366,7 @@ def gesture_draw_2d(p, ctx, dr):
 
 
 def _draw_badge(p, ctx, dr):
-    """游標旁邊大大的顯示這圈有幾個面（滾輪調的時候一眼看得到）。"""
+    """Show, in large type next to the cursor, how many faces the ring has (easy to see while using the wheel)."""
     pl = dr["plan"]
     if pl is None:
         return

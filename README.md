@@ -336,6 +336,7 @@ Alt+左鍵直直畫過額頭的網格和剛拉的那條面 → 預覽 1 圈、96
 - 工具執行中開新檔、開別的檔或關 Blender：現在會照常收尾（拿掉繪製 handler、釋放 BMesh）。
   以前這兩個繪製 handler 會留到 Blender 關掉為止，關 Blender 時主控台還會出現 `Not freed memory blocks`。
 - 停用外掛時把排了還沒執行的計時器一起取消；側邊欄一行提示文字結尾的句點拿掉。
+- 程式裡的註解和 docstring 全部從繁體中文改成英文，方便審核人員和其他開發者閱讀；程式碼本身沒有任何更動。
 
 ### 1.1.0 → 1.2.0
 
@@ -592,6 +593,8 @@ Blender window with screenshots. The detailed logs are in the Chinese section (�
 - Loading another file or quitting Blender while Retopo Mode is running now cleans up (draw handlers removed, BMesh
   freed). Before, the two draw handlers stayed registered until Blender closed.
 - The pending start timer is cancelled when the add-on is disabled; one sidebar hint lost its trailing full stop.
+- All code comments and docstrings are now in English (they were in Traditional Chinese), so reviewers and other
+  developers can read them; no code changed for this.
 
 ### Changes in 1.2.0
 

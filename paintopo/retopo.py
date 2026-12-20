@@ -1,9 +1,11 @@
-"""Retopo 網格（target 物件）的編輯層：三種模式共用同一份 BMesh。
+"""Editing layer of the retopo mesh (the target object): the three modes share one BMesh.
 
-- 每次修改後 changed() 寫回物件，視窗立刻看得到。
-- snapshot() / restore() 給工具內的 Ctrl+Z 用。
-- screen() 快取每個頂點的螢幕座標與是否被高模擋住（視角或網格變了才重算）。
-- cull = True（背面剔除開著）：背對相機的面選不到，只在這種面上的點也當成看不到。
+- After every change, changed() writes it back to the object, so the viewport shows it at once.
+- snapshot() / restore() are for Ctrl+Z inside the tool.
+- screen() caches each vertex's screen coordinates and whether it is hidden behind the high-poly (recomputed only
+  when the view or the mesh changed).
+- cull = True (backface culling is on): faces turned away from the camera cannot be picked, and points that are
+  only on such faces are treated as not visible either.
 """
 
 import bmesh
@@ -30,7 +32,7 @@ class RetopoMesh:
         self.cull = False
         self._lookup()
 
-    # ------------------------------------------------------------------ 基本
+    # ------------------------------------------------------------------ Basics
 
     def _lookup(self):
         self.bm.verts.ensure_lookup_table()
@@ -54,7 +56,9 @@ class RetopoMesh:
         self.bm.free()
 
     def stats(self):
-        """(頂點, 邊, 面, 三角面)。側邊面板每次重畫都會問：網格沒變就用上次算的。"""
+        """(vertices, edges, faces, triangles). The sidebar panel asks on every redraw: if the mesh did not change,
+        the last result is reused.
+        """
         bm = self.bm
         key = (self.version, id(bm), len(bm.verts), len(bm.edges), len(bm.faces))
         if getattr(self, "_stats_key", None) != key:
@@ -82,7 +86,7 @@ class RetopoMesh:
 
     @staticmethod
     def is_open(v):
-        """還能長新面的頂點：孤立點，或在邊界上。"""
+        """A vertex that can still grow new faces: a loose vertex, or one on the border."""
         if not v.link_edges:
             return True
         return any(len(e.link_faces) < 2 for e in v.link_edges)
@@ -91,10 +95,10 @@ class RetopoMesh:
     def is_loose(v):
         return not v.link_edges
 
-    # ------------------------------------------------------------------ 查詢
+    # ------------------------------------------------------------------ Queries
 
     def front_faces(self, view):
-        """面向相機的面（index 的集合），視角或網格變了才重算。"""
+        """Faces that face the camera (a set of indices); recomputed only when the view or the mesh changed."""
         key = (self.version, view.key())
         if key != self._front_key:
             eye, fwd = view.eye_forward()
@@ -112,8 +116,10 @@ class RetopoMesh:
         return face.index in self.front_faces(view)
 
     def screen(self, view, surface, tol):
-        """每個頂點的螢幕座標（看不到的是 None），依 bm.verts 的 index。
-        背面剔除開著時，只連著背對相機的面的點也是 None（選不到、吸不到）。"""
+        """Screen coordinates of every vertex (None where it is not visible), indexed like bm.verts.
+        With backface culling on, a vertex connected only to faces turned away from the camera is None as well
+        (it cannot be picked or snapped to).
+        """
         key = (self.version, view.key(), self.cull)
         if key != self._screen_key:
             out = []
@@ -157,7 +163,7 @@ class RetopoMesh:
         return (self.mw @ loc - p).length
 
     def boundary_loops(self):
-        """邊界迴圈：[[BMVert...]]，沿面的繞行方向排列（封閉，頭尾不重複）。"""
+        """Border loops: [[BMVert...]] in face winding order (closed, the start is not repeated at the end)."""
         loops = []
         seen = set()
         for e0 in self.bm.edges:
@@ -184,16 +190,16 @@ class RetopoMesh:
                 loops.append(verts)
         return loops
 
-    # ------------------------------------------------------------------ 編輯
+    # ------------------------------------------------------------------ Editing
 
     def add_patch(self, patch, surface, weld):
-        """把 PatchMesh 寫進來，並把邊界和既有的開放頂點焊接。"""
+        """Write a PatchMesh into the mesh and weld its border to the existing open vertices."""
         if not patch.faces:
             return 0
         existing = [v for v in self.bm.verts if self.is_open(v)]
         verts = [self.new_vert(p) for p in patch.verts]
 
-        # 面的方向：多數決比對高模法線（每塊 patch 內部本來就一致）
+        # Face orientation: majority vote against the high-poly normals (each patch is consistent inside anyway)
         votes = 0
         step = max(1, len(patch.faces) // 12)
         for f in patch.faces[::step]:
@@ -219,7 +225,7 @@ class RetopoMesh:
         return made
 
     def make_face(self, verts, surface):
-        """用 4 個頂點建一個面，方向對齊高模法線。已經有了就回傳 None。"""
+        """Build a face from 4 vertices, oriented along the high-poly normal. Returns None if it already exists."""
         pts = [self.co(v) for v in verts]
         n = (pts[2] - pts[0]).cross(pts[3] - pts[1])
         hit = surface.nearest(sum(pts, Vector()) / 4)
@@ -235,10 +241,10 @@ class RetopoMesh:
             return None
 
     def relax(self, verts, surface, factor=0.5, weights=None):
-        """切向 Laplacian 平滑；只動傳進來的頂點，移完投回表面。
+        """Tangential Laplacian smoothing; only the vertices passed in are moved, then projected back onto the surface.
 
-        邊界上的點只跟兩旁的邊界點平均（沿著邊界順），而且多做一次反向的 Taubin 步驟，
-        邊界才不會越平滑越往內縮。
+        A vertex on the border is averaged only with its two border neighbors (it slides along the border), and
+        one extra reversed Taubin step is done so that the border does not shrink inward the more it is smoothed.
         """
         n = self._relax_pass(verts, surface, factor, weights)
         border = [k for k, v in enumerate(verts) if self.is_open(v)]

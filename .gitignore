@@ -1,4 +1,4 @@
-# 打包出來的安裝檔（用 blender --command extension build 產生）
+# Built install packages (made with blender --command extension build)
 *.zip
 __pycache__/
 *.pyc

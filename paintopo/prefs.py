@@ -1,7 +1,9 @@
-"""偏好設定（Preferences → Add-ons / Extensions → Paintopo 展開）：改按鍵。
+"""Preferences (Preferences → Add-ons / Extensions → expand Paintopo): changing the keys.
 
-每個動作一列：做什麼 | 按鍵按鈕（點一下再按新的鍵，Esc 取消）| Drag（要按住拖曳才觸發）| 回復預設。
-同一個模式裡兩個動作按法一樣會標紅。按鍵說明只畫在 3D 視窗上方的提示介面（跟著這裡的設定變）。
+One row per action: what it does | key button (click it, then press the new key; Esc cancels) | Drag (fires only
+on hold and drag) | reset to default.
+Two actions with the same binding in the same mode are marked red. The key hints are drawn only in the hint panel
+at the top of the 3D viewport (they follow the settings made here).
 """
 
 import bpy
@@ -10,7 +12,7 @@ from . import keymap
 
 
 class PAINTOPO_PG_binding(bpy.types.PropertyGroup):
-    # name = 動作代號（keymap.ACTIONS 的 id）
+    # name = the action id (the id in keymap.ACTIONS)
     type: bpy.props.StringProperty()
     ctrl: bpy.props.BoolProperty()
     shift: bpy.props.BoolProperty()
@@ -51,7 +53,7 @@ class PAINTOPO_OT_capture_key(bpy.types.Operator):
     def modal(self, context, event):
         t, v = event.type, event.value
         if keymap.capturing != self.action:
-            return {'CANCELLED'}  # 又按了別列的按鈕
+            return {'CANCELLED'}  # the button of another row was pressed in the meantime
         if t in keymap.IGNORE or t in keymap.MOD_KEYS or v not in {'PRESS', 'DOUBLE_CLICK'}:
             return {'RUNNING_MODAL'}
         if t == 'ESC' and not (event.ctrl or event.shift or event.alt):
@@ -121,7 +123,7 @@ class PAINTOPO_OT_hud_reset(bpy.types.Operator):
 
 
 def draw_row(layout, aid, binds, clash):
-    """一列：做什麼 | 按鍵按鈕 | Drag | 回復預設。"""
+    """One row: what it does | key button | Drag | reset to default."""
     a = keymap.ACTION[aid]
     b = binds[aid]
     row = layout.row(align=False)
@@ -136,7 +138,7 @@ def draw_row(layout, aid, binds, clash):
                        text="Press a key…" if capturing else keymap.combo_text(b), depress=capturing)
     op.action = aid
     if a.kind == 'tool':
-        # 只有工具的動作分「點一下 / 拖曳」；指令按下就做、滾輪沒有拖曳
+        # Only tool actions tell "click / drag" apart; a command runs on press, and the wheel has no drag
         icon = {'LEFTMOUSE': 'MOUSE_LMB_DRAG', 'RIGHTMOUSE': 'MOUSE_RMB_DRAG', 'MIDDLEMOUSE': 'MOUSE_MMB_DRAG'}.get(
             b.type, 'MOUSE_MOVE')
         op = keys.operator(PAINTOPO_OT_binding_drag.bl_idname, text="Drag", icon=icon, depress=b.drag)

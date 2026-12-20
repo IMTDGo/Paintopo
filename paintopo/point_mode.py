@@ -1,35 +1,62 @@
-"""點模式：類似 Maya Quad Draw，直接在 retopo 網格上點點、補面。
+"""Point mode: like Maya's Quad Draw, place points and fill faces directly on the retopo mesh.
 
-  左鍵點表面               新增一個點；按住拖曳可以調位置，靠近別的點會吸過去（黃圈），放開就合併
-  左鍵拖邊 / 面             整條邊 / 整個面一起移動（和拖點一樣貼著表面；有個點靠近別的點就吸過去，放開合併）；
-                            拖的是已選的邊（選了 2 條以上）就全部一起移動。不按 Shift 只會移動，不會選取
-  Shift 停在 4 個點之間     綠色預覽一個 quad，Shift+左鍵建立；按住拖曳一路補（只用既有的點）
-  Shift 停在邊界的邊上      那條邊亮起來（Shift 要在網格上按下）；按住往外拉，從那條邊長出一條面（只沿這一條一路往前長），
-                            拉到別條邊界的邊上就接過去；放開後跳出「Free / Precise」：Precise（預設）
-                            變成一段曲線，起點 / 終點 / 把手都能拉（strip_edit）；Free 保留放開前拉出來的樣子。
-                            點按鈕切換。只點一下不會長面
-  Shift 停在邊界旁          旁邊有既有的點時，預覽接到那些點的面
-  Shift 在網格上、沒預覽    白色平滑筆刷（邊界不動）
-  Shift 在網格外按下、沒預覽  黃色平滑筆刷（邊界一起平滑，尖角不動）；按下 Shift 就鎖定，按著不放就一直是
-                            黃色筆刷，移到邊上、點旁邊也不會跳出補面 / 長面（就算按在邊外一點也是黃色）
-  Shift+點邊界的邊           選取 / 取消選取（橘色，可以一條一條加選）。像 Maya：
-                            Shift+雙擊沒選的邊 = 選起上一條點的邊到這條之間的整段；
-                            Shift+雙擊已選的邊 = 取消上一條點的邊到這條之間的整段；
-                            Shift+雙擊同一條邊（或之前沒點過）= 順著佈線選一整圈。
-                            怎麼「順著走」有兩種（下方面板的按鈕切換；換了會用新的走法重做上一次雙擊）：
-                              Follow Flow  照四邊形佈線（像 Maya 的 edge loop），在轉角、極點停下
-                              Whole Border 不管佈線，和這條邊相連的邊界邊全部走過（佈線亂的時候用）
-                            最後選的那條邊旁邊跳出已選幾條、兩種走法的按鈕（和 Free / Precise 一樣的小按鈕）。Esc 清掉選取
-  Shift+拖已選的邊（2 條以上） 一起往外擠出一排排面（Free 預覽，跟著拖的路徑）；游標靠近別的邊界、而且那裡有
-                            夠多條邊時變成 Precise 預覽（接起來的結果），放開左鍵才建
-  選取是一整圈封閉的邊界     預覽把洞填起來（貼著表面曲率），Enter 建面
-  Ctrl 停在邊上             黃色預覽一圈 loop，Ctrl+左鍵插入
-  Ctrl+Shift                紅色標記點 / 邊 / 面（按住拖曳連續標記同一種），放開左鍵才刪；
-                            刪掉後留下的孤立邊和點一起清掉；刪內部的邊 = 合併兩側的面
-  Alt+左鍵拖曳              視角切片（slice_cut）：畫一條線，沿著攝影機看的方向切過高模，在下刀的地方長一圈面
-                            （一排 quad，繞到模型背面接回來）；線經過好幾個獨立的部分就各自一圈。不動既有的網格。
-                            點的間距 = 密度，拖曳中滾輪調；放開左鍵才建，Esc / 右鍵取消
-  右鍵                      刀子（knife.py）：點出一條刀線（拖曳 = 直線），Enter 沿著它把網格切開
+  LMB click on the surface                add a point; hold and drag to adjust its position; near another point it snaps
+                                          to it (yellow ring) and merges on release
+  LMB drag an edge / a face               move the whole edge / face (it stays on the surface like a dragged point; when
+                                          one of its points comes near another point it snaps to it, merging on
+                                          release); dragging a selected edge (with 2 or more selected) moves all of them
+                                          together. Without Shift this only moves, it does not select
+  Shift hovering between 4 points         green preview of a quad, Shift+LMB builds it; hold and drag to keep filling
+                                          (existing points only)
+  Shift hovering on a border edge         the edge lights up (Shift has to be pressed over the mesh); hold and pull
+                                          outward to grow a strip from that edge (it keeps growing forward along this
+                                          one strip only); pulled onto another border edge it joins it; on release
+                                          "Free / Precise" pops up: Precise (the default) turns it into a curve whose
+                                          start / end / handles can all be dragged (strip_edit); Free keeps the shape
+                                          that was pulled out before the release. Click the buttons to switch. A single
+                                          click grows no faces
+  Shift hovering next to a border         when existing points are nearby, previews the face that connects to those
+                                          points
+  Shift over the mesh, no preview         white smooth brush (the border stays put)
+  Shift pressed off the mesh, no preview  yellow smooth brush (the border is smoothed too, sharp corners stay put); it
+                                          locks when Shift is pressed and stays the yellow brush for as long as Shift is
+                                          held: moving onto an edge or next to a point brings up no fill / grow preview
+                                          (pressed slightly outside an edge it is yellow as well)
+  Shift+click a border edge               select / deselect (orange; edges can be added one at a time). Like Maya:
+                                          Shift+double-click an unselected edge = select the whole span from the last
+                                            clicked edge to this one;
+                                          Shift+double-click a selected edge = deselect the whole span from the last
+                                            clicked edge to this one;
+                                          Shift+double-click the same edge (or nothing was clicked before) = select a
+                                            whole loop along the edge flow.
+                                          There are two ways to "walk along" (switched with the buttons of the panel
+                                          below; switching redoes the last double-click with the new walk mode):
+                                            Follow Flow   follows the quad edge flow (like Maya's edge loop), stops at
+                                                          corners and poles
+                                            Whole Border  ignores the edge flow, walks every border edge connected to
+                                                          this edge (for when the edge flow is messy)
+                                          Next to the edge selected last, the count of selected edges and the buttons
+                                          for the two walk modes pop up (small buttons like Free / Precise). Esc clears
+                                          the selection
+  Shift+drag selected edges (2 or more)   extrude them together into rows of faces (Free preview, following the drag
+                                          path); when the cursor comes near another border that has enough edges it
+                                          becomes the Precise preview (the joined result); built only when LMB is
+                                          released
+  Selection is a whole closed border      previews the hole being filled (following the surface curvature), Enter builds
+                                          the faces
+  Ctrl hovering on an edge                yellow preview of an edge loop, Ctrl+LMB inserts it
+  Ctrl+Shift                              mark points / edges / faces in red (hold and drag to keep marking the same
+                                          kind), deleted only when LMB is released; loose edges and points left behind
+                                          by the deletion are removed with them; deleting an inner edge = merging the
+                                          faces on both sides
+  Alt+LMB drag                            slice (slice_cut): draw a line; it cuts through the high-poly along the
+                                          camera's view direction and a ring of faces grows where the cut goes (one row
+                                          of quads that runs round the back of the model and closes up); a line crossing
+                                          several separate parts gives one ring each. The existing mesh is not touched.
+                                          Point spacing = density, adjusted with the wheel during the drag; built only
+                                          when LMB is released, Esc / RMB cancels
+  RMB                                     knife (knife.py): click out a knife line (drag = straight line), Enter cuts
+                                          the mesh along it
 """
 
 import itertools
@@ -51,12 +78,12 @@ from .mesh_tools import point_seg_2d as _point_seg_2d
 from .strip_edit import StripEdit
 
 FILL_PX = 260.0
-MAX_BEND = math.radians(45.0)   # 拖曳長面時每一格最多轉多少
+MAX_BEND = math.radians(45.0)   # max turn per quad while a strip is dragged out
 MOVE = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}
 MODKEYS = {'LEFT_SHIFT', 'RIGHT_SHIFT', 'LEFT_CTRL', 'RIGHT_CTRL'}
 
-# 上方提示介面的按鍵說明：(spec, 說明)；spec 見 keymap.spec_tokens（按鍵跟著偏好設定變）
-HINTS = [  # 排成兩欄：左邊左鍵、Ctrl、切片、刀子，右邊 Shift
+# Key hints of the top hint panel: (spec, description); for spec see keymap.spec_tokens (keys follow the preferences)
+HINTS = [  # laid out in two columns: LMB, Ctrl, slice, knife on the left; Shift on the right
     (('act', 'p_main', 'click'), "add a point; clears the edge selection"),
     (('act', 'p_main', 'drag'), "move a point / edge / face (onto a point = merge)"),
     (('act', 'p_ctrl', 'click'), "insert an edge loop"),
@@ -80,18 +107,19 @@ HINTS_FREE = [
     (('btn', "Precise"), "back to curve edit"),
     (('txt', "anything else"), "keep the strip as drawn"),
 ]
-CLICK_PX = 8.0         # Shift 按在邊上、放開時移動不到這個距離 = 點一下（選取）
-JOIN_PX = PICK_PX * 1.6  # 擠出時游標離別的邊界這麼近：找接上去的目標
-EDGE_ON_PX = 2.0       # 按下 Shift 時離邊界的邊這麼近算「按在邊上」（不鎖黃色）
-SNAP_VERT_PX = PICK_PX * 1.3  # 拖點時游標離別的點這麼近就吸過去（離開 1.5 倍才放開）
-MOVE_EDGE_PX = PICK_PX * 0.55  # 不按修飾鍵時，游標離邊這麼近 = 拖的是邊（再遠一點、在面上 = 拖面；面外 = 加點）
+CLICK_PX = 8.0         # Shift pressed on an edge and released after moving less than this = a click (select)
+JOIN_PX = PICK_PX * 1.6  # while extruding, cursor this close to another border: look for a target to join
+EDGE_ON_PX = 2.0       # Shift pressed this close to a border edge counts as "pressed on the edge" (no yellow lock)
+SNAP_VERT_PX = PICK_PX * 1.3  # a dragged point snaps to another point this close to the cursor (let go only at 1.5×)
+# No modifier key: cursor this near an edge = drag the edge (farther, on a face = drag the face; off it = add a point)
+MOVE_EDGE_PX = PICK_PX * 0.55
 
-# Shift+雙擊「順著走」的兩種走法：(代號, 按鈕上的字, 說明)
+# The two walk modes of the Shift+double-click "walk along": (id, button text, description)
 SEL_MODES = (
     ("flow", "Follow Flow", "follows the quads, stops at corners (Maya)"),
     ("border", "Whole Border", "walks every connected border edge"),
 )
-_sel_mode = ["flow"]  # 上次用的走法（下次開工具沿用）
+_sel_mode = ["flow"]  # walk mode used last (kept for the next time the tool is started)
 
 
 def _cross2(a, b):
@@ -103,7 +131,7 @@ def _inside_convex(poly, p):
 
 
 def edge_ring(e, va, vb):
-    """沿四邊面走出邊環：[(edge, va, vb)]（va→vb 方向一致），以及是否封閉。"""
+    """Edge ring walked through the quads: [(edge, va, vb)] (va→vb consistently oriented), and whether it is closed."""
     visited = {e}
 
     def walk(face, edge, a, b):
@@ -140,7 +168,9 @@ def _open_edges_at(v):
 
 
 def walk_chain(e0, edges_at):
-    """從 e0 沿著「每個點剛好接兩條」的邊往兩頭走：(點, 邊, 是否封閉)，edges[i] 連 verts[i]–verts[i+1]。"""
+    """Walk both ways from e0 along the edges where "every point joins exactly two": (verts, edges, closed);
+    edges[i] connects verts[i]–verts[i+1].
+    """
     seen = {e0}
     a, b = e0.verts
 
@@ -169,23 +199,24 @@ def walk_chain(e0, edges_at):
 
 
 def border_chain(e0):
-    """邊界邊所在的那條邊界（只走有一個面的邊；e0 沒有面時才連沒有面的邊一起走）。"""
+    """The border a border edge belongs to (one-face edges only; faceless edges join in only when e0 has no face)."""
     if len(e0.link_faces) == 1:
         return walk_chain(e0, lambda v: [e for e in v.link_edges if len(e.link_faces) == 1])
     return walk_chain(e0, _open_edges_at)
 
 
 def _same_kind(e0):
-    """和 e0 同一類的邊：邊界邊（一個面）；e0 沒有面時是所有開放的邊（≤ 1 個面）。"""
+    """Edges of the same kind as e0: border edges (one face); when e0 has no face, all open edges (≤ 1 face)."""
     if len(e0.link_faces) == 1:
         return lambda e: len(e.link_faces) == 1
     return lambda e: len(e.link_faces) <= 1
 
 
 def flow_chain(e0):
-    """照佈線走（像 Maya 的 edge loop）：只穿過「規則」的邊界點——兩條邊界邊加一條往內的邊；
-    在轉角（點上只有兩條邊）、內凹角或極點（四條以上）停下。沒有面的線：只穿過剛好接兩條線的點。
-    回傳和 walk_chain 一樣的 (點, 邊, 是否封閉)。
+    """Follow the edge flow (like Maya's edge loop): passes only through "regular" border points, i.e. two border
+    edges plus one edge going inward; stops at corners (only two edges at the point), concave corners and poles
+    (four or more). Wires without faces: passes only through points that join exactly two of them.
+    Returns (verts, edges, closed) like walk_chain.
     """
     ok = _same_kind(e0)
     wire = not e0.link_faces
@@ -203,7 +234,9 @@ def flow_chain(e0):
 
 
 def flow_path(a, b):
-    """a、b 在同一條佈線上：兩條之間的邊（含兩頭，封閉的圈走短的那邊）；不在同一條上回傳 None。"""
+    """a and b are on the same flow line: the edges between them (both ends included; a closed loop goes the
+    shorter way round); not on the same line: returns None.
+    """
     _verts, edges, closed = flow_chain(a)
     pos = {x: i for i, x in enumerate(edges)}
     if b not in pos:
@@ -217,7 +250,7 @@ def flow_path(a, b):
 
 
 def border_component(e0):
-    """整條邊界：和 e0 相連的所有同類邊（遇到分岔也繼續走），依離 e0 的遠近排。"""
+    """The whole border: all same-kind edges connected to e0 (forks are followed too), sorted by distance from e0."""
     ok = _same_kind(e0)
     seen, order, queue = {e0}, [e0], deque([e0])
     while queue:
@@ -232,7 +265,7 @@ def border_component(e0):
 
 
 def border_path(a, b):
-    """沿著邊界邊從 a 走到 b、經過最少條邊的路（含兩頭）；不相連回傳 None。"""
+    """The path along border edges from a to b with the fewest edges (both ends included); None if not connected."""
     if a == b:
         return [a]
     ok = _same_kind(a)
@@ -256,7 +289,7 @@ def border_path(a, b):
 
 
 def _frame(T, N):
-    """切線 T、法線 N 的正交框架（3×3，欄 = T, N×T, N）。"""
+    """Orthonormal frame from tangent T and normal N (3×3, columns = T, N×T, N)."""
     B = N.cross(T)
     if B.length < 1e-12:
         B = N.orthogonal()
@@ -266,7 +299,7 @@ def _frame(T, N):
 
 
 def patch_draw_lists(pm):
-    """PatchMesh → (線段, 三角形) 給預覽用。"""
+    """PatchMesh → (line segments, triangles) for the preview."""
     v = pm.verts
     lines = [v[i] for e in pm.edges() for i in e]
     tris = []
@@ -277,7 +310,7 @@ def patch_draw_lists(pm):
 
 
 class PointTool(MeshPick):
-    ALT_LMB = True  # Alt+左鍵 = 視角切片（operator 不放行給 Blender）
+    ALT_LMB = True  # Alt+LMB = slice (the operator does not pass it through to Blender)
     name = "POINT"
 
     def __init__(self, ctx):
@@ -285,21 +318,21 @@ class PointTool(MeshPick):
         self.hover = None
         self.drag = None
         self.mouse = None
-        self.edit = None        # 剛長出來、還能用曲線編輯的一條面
+        self.edit = None        # the strip that was just grown and can still be edited with the curve
         self.edit_hover = None
-        self.yellow = False     # 在網格外按下 Shift（沒有預覽）：Shift 按著不放就一直是黃色平滑筆刷
-        self.choice = None      # 拉完一條面後的 Free / Precise 切換：{"mode", "raw", "precise", "anchor"}
-        self.sel = []           # Shift+點選的邊界邊（BMEdge，依選的順序）
-        self._last_click = None # (edge, 這一下是不是加選)：雙擊時先還原第一下
-        self._fill_cache = None # 選取是一整圈時的填洞預覽：(key, PatchMesh 或 None)
-        self.sel_mode = _sel_mode[0]  # Shift+雙擊順著走的走法："flow" / "border"
-        self._anchor = None     # 最後點的那條邊：Shift+雙擊從這條算到雙擊的那條
-        self._prev_anchor = None  # 點那一下之前的 anchor（雙擊的第一下要還原）
-        self._plain_click = None  # 不按修飾鍵按下左鍵的位置：放開時沒拖 = 點一下，清掉選取
-        self._last_op = None    # 最後一次 Shift+雙擊：換走法時用新的走法重做
+        self.yellow = False     # Shift pressed off the mesh (no preview): yellow smooth brush while Shift stays down
+        self.choice = None      # Free / Precise switch after a strip was pulled: {"mode", "raw", "precise", "anchor"}
+        self.sel = []           # border edges selected with Shift+click (BMEdge, in the order selected)
+        self._last_click = None # (edge, whether this click added it): a double-click first reverts its first click
+        self._fill_cache = None # hole-fill preview when the selection is a whole loop: (key, PatchMesh or None)
+        self.sel_mode = _sel_mode[0]  # walk mode for the Shift+double-click walk: "flow" / "border"
+        self._anchor = None     # the edge clicked last: a Shift+double-click spans from it to the double-clicked edge
+        self._prev_anchor = None  # the anchor before that click (the first click of a double-click gets reverted)
+        self._plain_click = None  # where a plain LMB went down: no drag before release = a click, clears the selection
+        self._last_op = None    # the last Shift+double-click: redone with the new walk mode when the mode is switched
         self.knife = Knife(ctx)
 
-    # 筆刷大小、切片密度和面模式共用，存在 ctx
+    # Brush size and slice density are shared with Face mode and stored in ctx
     @property
     def brush_px(self):
         return self.ctx.brush_px
@@ -310,7 +343,7 @@ class PointTool(MeshPick):
 
     @property
     def slice_scale(self):
-        """切片那圈面的 quad 大小 = 密度 × 這個（拖曳中滾輪調，下次沿用）。"""
+        """Quad size of the slice's ring of faces = density × this (set by the wheel mid-drag, kept for next time)."""
         return self.ctx.slice_scale
 
     @slice_scale.setter
@@ -319,10 +352,10 @@ class PointTool(MeshPick):
 
     @property
     def busy(self):
-        """拖曳到一半：所有事件先交給工具。"""
+        """In the middle of a drag: every event goes to the tool first."""
         return self.drag is not None
 
-    # ------------------------------------------------------------------ 狀態
+    # ------------------------------------------------------------------ State
 
     def state(self):
         sel = [(e.verts[0].index, e.verts[1].index) for e in self._sel_edges()]
@@ -344,7 +377,7 @@ class PointTool(MeshPick):
         self._last_click = None
         self._anchor = self._prev_anchor = self._last_op = None
 
-    # ------------------------------------------------------------------ Shift：補面預覽
+    # ------------------------------------------------------------------ Shift: fill preview
 
     def _quad_from_points(self, co):
         rm = self.rm
@@ -396,7 +429,7 @@ class PointTool(MeshPick):
             area = 0.5 * sum(_cross2(P[i], P[(i + 1) % 4]) for i in range(4))
             perim = sum((P[(i + 1) % 4] - P[i]).length for i in range(4))
             if area < min_area or area / (perim * perim / 16.0) < 0.2:
-                continue  # 太小或太細長（例如同一條邊界上的幾個點連成一條縫）
+                continue  # too small or too thin (e.g. a few points of the same border joined into a sliver)
             if any(_inside_convex(P, fc) for fc in near_faces):
                 continue
             reuse, bad = 0, False
@@ -429,7 +462,7 @@ class PointTool(MeshPick):
                     continue
                 m = ((P[i] + P[(i + 1) % 4]) / 2).lerp(cen, 0.15)
                 if self._over_mesh(m):
-                    bad = True  # 新邊會蓋到既有的面
+                    bad = True  # the new edge would cover an existing face
                     break
             if bad:
                 continue
@@ -441,11 +474,11 @@ class PointTool(MeshPick):
         return {"kind": "quad", "verts": best[1], "pts": [rm.co(v) for v in best[1]]}
 
     def _quad_from_edge(self, co):
-        """游標在開放的邊旁邊：從那條邊長一個面。
+        """Cursor next to an open edge: grow a face from that edge.
 
-        - 兩個新角都對到既有的點：補洞 / 連接（kind "extend"，snapped）
-        - 只有一個對到：補角（kind "extend"）
-        - 都沒對到：憑空長面，是一條面的第一格（kind "strip"）
+        - Both new corners match existing points: fills a hole / connects (kind "extend", snapped)
+        - Only one matches: fills a corner (kind "extend")
+        - Neither matches: a face out of nothing, the first quad of a strip (kind "strip")
         """
         ctx = self.ctx
         rm = self.rm
@@ -464,7 +497,7 @@ class PointTool(MeshPick):
             if a is None or b is None:
                 continue
             d, _t = _point_seg_2d(co, a, b)
-            # 離邊太遠就不預覽：留給「網格外的平滑筆刷」
+            # Too far from the edge: no preview, that is left to the "smooth brush off the mesh"
             if d > min(R, max(1.6 * (b - a).length, view.px(40.0))):
                 continue
             if bd is None or d < bd:
@@ -481,7 +514,7 @@ class PointTool(MeshPick):
         d = H - (A + ab * t)
         fc = rm.mw @ e.link_faces[0].calc_center_median() if e.link_faces else None
         if fc is not None and d.dot(fc - (A + ab * t)) > 0:
-            return None  # 游標在已經有面的那一側
+            return None  # the cursor is on the side that already has a face
         if d.length < 0.15 * ab.length:
             return None
 
@@ -500,8 +533,8 @@ class PointTool(MeshPick):
                 if s is not None:
                     snap = self._find_vert(s, only_open=True, skip=(a, b))
                 if snap is not None:
-                    # 對到的點要在長面的方向上；面在螢幕上很小時，同一條邊界上的鄰點也在拾取半徑內，
-                    # 對上去會摺出一個歪掉的面
+                    # The matched point must lie in the growth direction; with faces small on screen, the adjacent
+                    # points on the same border fall inside the pick radius too, and matching one folds a crooked face
                     dw = rm.co(snap) - P
                     if dw.length < 1e-9 or dw.angle(d) > math.radians(50):
                         snap = None
@@ -521,10 +554,10 @@ class PointTool(MeshPick):
             return {"kind": "extend", "verts": verts, "pts": pts,
                     "snapped": snap_b is not None and snap_a is not None}
 
-        return None  # 憑空長面改成從亮起來的邊拉出去（_edge_grab）
+        return None  # growing a face out of nothing is now done by pulling from the lit edge (_edge_grab)
 
     def _edge_fwd(self, e, toward=None):
-        """邊界邊往外長的方向：垂直於邊、背對既有的面（沒有面就朝 toward）。"""
+        """Direction a border edge grows outward: perpendicular to it, away from its face (no face: toward toward)."""
         rm = self.rm
         A, B = rm.co(e.verts[0]), rm.co(e.verts[1])
         M = (A + B) / 2
@@ -541,7 +574,9 @@ class PointTool(MeshPick):
         return fwd
 
     def _edge_grab(self, co, reach=PICK_PX * 0.8):
-        """Shift 停在邊界的邊上（螢幕上 PICK_PX × 0.8 內）：那條邊亮起來，按住往外拉就從它長出一條面。"""
+        """Shift hovering on a border edge (within PICK_PX × 0.8 on screen): the edge lights up; hold and pull outward
+        to grow a strip from it.
+        """
         rm = self.rm
         scr = self._screen()
         best, bd = None, self.ctx.view.px(reach)
@@ -565,10 +600,11 @@ class PointTool(MeshPick):
         return {"kind": "edge", "edge": best, "verts": [a, b], "pts": [A, B], "origin": origin}
 
     def _strip_next(self, A, B, fwd, H, need, bend):
-        """從邊 A（a 側）–B（b 側）往前長一排，寬度和邊一樣、深度 = 寬度（正方形）。
+        """Grow one row forward from edge A (a side)–B (b side): as wide as the edge, depth = width (a square).
 
-        H：游標打到表面的點，離邊中點不到 need × 寬度就不長；方向往游標轉，最多轉 bend。
-        回傳新的 (a 側, b 側) 位置，或 None。
+        H: where the cursor hits the surface; closer than need × width to the edge midpoint, nothing grows. The
+        direction turns toward the cursor, by at most bend.
+        Returns the new (a side, b side) positions, or None.
         """
         surf = self.ctx.surface
         M = (A + B) / 2
@@ -584,7 +620,7 @@ class PointTool(MeshPick):
         f.normalize()
         dirv = d.normalized()
         if dirv.dot(f) <= 0.0:
-            return None  # 游標在後面
+            return None  # the cursor is behind
         if f.angle(dirv) > bend:
             axis = f.cross(dirv)
             dirv = Quaternion(axis.normalized(), bend) @ f if bend > 0.0 and axis.length > 1e-9 else f
@@ -604,7 +640,7 @@ class PointTool(MeshPick):
         return (pa[0] if pa is not None else C + side * half,
                 pb[0] if pb is not None else C - side * half)
 
-    # ------------------------------------------------------------------ Ctrl / Ctrl+Shift 預覽
+    # ------------------------------------------------------------------ Ctrl / Ctrl+Shift previews
 
     def _loop_preview(self, co):
         found = self._find_edge(co, need_quad=True)
@@ -621,17 +657,19 @@ class PointTool(MeshPick):
         return {"kind": "loop", "ring": ring, "t": t, "pts": pts}
 
     def _over_mesh(self, co):
-        """游標下有看得到的 retopo 面（模型背面、被高模擋住的不算）。"""
+        """A visible retopo face is under the cursor (faces on the back of the model, or hidden behind the high-poly,
+        do not count).
+        """
         return self.ctx.face_under(co) is not None
 
     def _fill_preview(self, co):
-        """Shift 的補面預覽；游標在既有的面上方時不補面（那裡是平滑筆刷）。"""
+        """Fill preview for Shift; no fill while the cursor is over an existing face (the smooth brush works there)."""
         if self._over_mesh(co):
             return None
         return self._quad_from_points(co) or self._quad_from_edge(co)
 
     def _bridge_preview(self, co):
-        """拖曳一路補面時用：只接受四個角都是既有點的面（不會憑空長出新的點）。"""
+        """For fill-by-dragging: only faces whose four corners are existing points (no new points out of nothing)."""
         if self._over_mesh(co):
             return None
         prev = self._quad_from_points(co)
@@ -656,14 +694,15 @@ class PointTool(MeshPick):
         elif shift and self.yellow:
             self.hover = {"kind": "brush", "border": True}
         elif shift:
-            # 黃色鎖定在按下 Shift 那一刻決定（網格外 = 鎖定）；在網格上按下的才會亮邊 / 補面 / 白色平滑
+            # The yellow lock is decided the moment Shift is pressed (off the mesh = locked); only a press over
+            # the mesh lights up edges / fills / smooths in white
             prev = self._edge_grab(co) or self._fill_preview(co)
             self.hover = prev or {"kind": "brush", "border": not self._over_mesh(co)}
         else:
             self.hover = self._move_target(co)
 
     def _move_target(self, co):
-        """不按修飾鍵時游標下可以拖的東西：點 > 邊 > 面（都沒有 = 左鍵加點）。"""
+        """What can be dragged under the cursor with no modifier key: point > edge > face (none = LMB adds a point)."""
         rm = self.rm
         v = self._find_vert(co)
         if v is not None:
@@ -678,7 +717,7 @@ class PointTool(MeshPick):
             return {"kind": "mface", "face": f, "pts": [rm.co(x) for x in f.verts]}
         return None
 
-    # ------------------------------------------------------------------ 動作
+    # ------------------------------------------------------------------ Actions
 
     def _create(self, prev):
         rm = self.rm
@@ -717,7 +756,9 @@ class PointTool(MeshPick):
         return True
 
     def _vert_snap(self, co, vert):
-        """拖點時要吸過去的點：游標 SNAP_VERT_PX 內最近的別的點；已經吸住的點要離開 1.5 倍遠才放開。"""
+        """The point a dragged point snaps to: the nearest other point within SNAP_VERT_PX of the cursor; a point
+        already snapped to is let go only at 1.5 times that distance.
+        """
         view = self.ctx.view
         cur = self.drag.get("snap") if self.drag is not None else None
         if cur is not None and cur.is_valid and cur is not vert:
@@ -730,7 +771,7 @@ class PointTool(MeshPick):
         brush.relax_at(self.ctx, self.drag["scr"], co, self.drag["border"])
 
     def _strip_drag(self, co):
-        """拖曳長面：只從這條面的最後一排往前長，不會換到別的邊。"""
+        """Dragging out a strip: it only grows forward from the strip's last row and never switches to another edge."""
         ctx = self.ctx
         rm = self.rm
         rows = self.drag["rows"]
@@ -741,7 +782,7 @@ class PointTool(MeshPick):
         H = hit[0]
         made = False
 
-        # 游標到了別條邊界的邊上：不再往前長，預覽接過去的那一格；放開就接上
+        # The cursor is on another border edge: no more growing forward, preview the joining quad; release joins it
         target = self._connect_target(co, rows)
         self.drag["target"] = target
         if target is not None:
@@ -757,7 +798,8 @@ class PointTool(MeshPick):
             if len(rows) >= 2:
                 pa, pb = rows[-2]
                 return A, B, (A + B) / 2 - (rm.co(pa) + rm.co(pb)) / 2, MAX_BEND
-            # 還沒長出第一排：垂直於邊往外（邊沒有面時朝游標那一側），第一格往游標轉的角度也限制住
+            # No row grown yet: outward, perpendicular to the edge (to the cursor's side when the edge has no face);
+            # the turn of the first quad toward the cursor is limited as well
             return A, B, self._edge_fwd(self.drag["edge"], H), MAX_BEND
 
         for _ in range(20):
@@ -782,10 +824,12 @@ class PointTool(MeshPick):
         if nxt is not None:
             self.hover = {"kind": "quad", "pts": [A, B, nxt[1], nxt[0]]}
         elif len(rows) == 1:
-            self.hover = {"kind": "edge", "pts": [A, B]}  # 還沒拉出去：邊繼續亮著
+            self.hover = {"kind": "edge", "pts": [A, B]}  # not pulled out yet: the edge stays lit
 
     def _connect_target(self, co, rows):
-        """拉長面時游標停在別條邊界的邊上（螢幕上 PICK_PX × 0.8 內）：回傳那條邊。碰到這條面自己的點的不算。"""
+        """While a strip is pulled, the cursor rests on another border edge (within PICK_PX × 0.8 on screen): returns
+        that edge. Edges touching the strip's own points do not count.
+        """
         rm = self.rm
         used = {v for r in rows for v in r}
         scr = self._screen()
@@ -802,7 +846,7 @@ class PointTool(MeshPick):
         return best
 
     def _orient_end(self, edge, va, vb):
-        """接上的邊哪一端對 a 側：和最後一排同方向。"""
+        """Which end of the joined edge goes with the a side: same direction as the last row."""
         rm = self.rm
         c, d = edge.verts
         if (rm.co(c) - rm.co(d)).dot(rm.co(va) - rm.co(vb)) >= 0:
@@ -810,7 +854,9 @@ class PointTool(MeshPick):
         return d, c
 
     def _connect(self):
-        """放開時接上別條邊：補最後一格，回傳那條邊旁既有面的中心（曲線的終點）；接不上回傳 None。"""
+        """Join another edge on release: fills the last quad and returns the center of the existing face next to
+        that edge (the end point of the curve); returns None when it cannot join.
+        """
         rm = self.rm
         rows, target = self.drag["rows"], self.drag.get("target")
         if target is None or not target.is_valid:
@@ -829,10 +875,10 @@ class PointTool(MeshPick):
         rm.changed()
         return end_origin
 
-    # ------------------------------------------------------------------ Shift 選邊界的邊（複選）
+    # ------------------------------------------------------------------ Shift: select border edges (multi-select)
 
     def _sel_edges(self):
-        """還有效、還在邊界上的已選邊（網格改過之後會自動少掉）。"""
+        """Selected edges that are still valid and still on a border (dropped automatically after the mesh changes)."""
         out = [e for e in self.sel if e.is_valid and len(e.link_faces) <= 1]
         if len(out) != len(self.sel):
             self.sel = out
@@ -849,16 +895,19 @@ class PointTool(MeshPick):
         self._fill_cache = None
 
     def _double_click(self, e):
-        """Shift+雙擊 e（像 Maya）。anchor = 上一條 Shift 點 / 雙擊選起來、現在還選著的邊：
-          e 沒選，有 anchor   → 選起 anchor 到 e 之間的整段
-          e 沒選，沒有 anchor → 選起 e 那一整條
-          e 已經選了，有 anchor   → anchor 到 e 之間已選的全部取消
-          e 已經選了，沒有 anchor → e 那一整條全部取消
-        anchor 是 e 自己、已經取消選取，或和 e 不在同一條佈線 / 邊界上，都算沒有 anchor。走法看 sel_mode。
+        """Shift+double-click on e (like Maya). anchor = the edge last selected by Shift+click / double-click that is
+        still selected:
+          e unselected, with anchor  → select the whole span from anchor to e
+          e unselected, no anchor    → select the whole line e is on
+          e selected, with anchor    → deselect everything selected between anchor and e
+          e selected, no anchor      → deselect the whole line e is on
+        An anchor that is e itself, is no longer selected, or is not on the same flow line / border as e counts as
+        no anchor. The walk mode comes from sel_mode.
         """
         lc, self._last_click = self._last_click, None
         if lc is not None and lc[0] == e:
-            # 雙擊的第一下已經切換過這條邊：先還原，anchor 也回到點那一下之前
+            # The first click of the double-click already toggled this edge: revert that first, and put anchor back to
+            # what it was before that click
             if lc[1]:
                 if e in self.sel:
                     self.sel.remove(e)
@@ -867,17 +916,19 @@ class PointTool(MeshPick):
             self._anchor = self._prev_anchor
         a = self._anchor
         if a is not None and (a == e or not a.is_valid or len(a.link_faces) > 1 or a not in self.sel):
-            a = None  # 上一條點的邊已經取消選取（或 Esc 清掉了）：不從它開始選一段
+            a = None  # the edge clicked last is no longer selected (or Esc cleared it): no span starts from it
         op = {"target": e, "anchor": a, "before": list(self._sel_edges())}
         self._run_sel_op(op)
         self._last_op = op
-        # 選起來的話下一次從 e 接下去；取消的話沒有 anchor（e 已經不在選取裡）
+        # After a select the next one continues from e; after a deselect there is no anchor (e is no longer selected)
         self._prev_anchor, self._anchor = self._anchor, (e if op["add"] else None)
 
-    # ------------------------------------------------------------------ 左鍵拖邊 / 面（和拖點一樣）
+    # ------------------------------------------------------------------ LMB drag an edge / face (like dragging a point)
 
     def _group_begin(self, co, tgt):
-        """按在邊 / 面上：記下要一起移動的點。按在已選的邊上（選了 2 條以上）= 全部已選的邊一起。"""
+        """Pressed on an edge / face: record the points that move together. Pressed on a selected edge (with 2 or
+        more selected) = all selected edges together.
+        """
         ctx, rm = self.ctx, self.rm
         if tgt["kind"] == "medge":
             e = tgt["edge"]
@@ -894,7 +945,8 @@ class PointTool(MeshPick):
             return
         ctx.push_undo()
         moving = set(verts)
-        # 吸附的目標：不在移動的點（拖曳中它們在螢幕上的位置不變，先建好 KD 樹）
+        # Snap targets: the points that are not moving (their screen positions stay the same during the drag, so the
+        # KD-tree is built up front)
         scr = self._screen()
         others = [v for v in rm.bm.verts if v not in moving and scr[v.index] is not None]
         kd = KDTree(max(1, len(others)))
@@ -908,7 +960,9 @@ class PointTool(MeshPick):
         self.hover = None
 
     def _group_snap(self, new):
-        """移動中的點有沒有靠近別的點：回傳 {移動的點: 目標點} 和要整組補上的位移（讓最近的那對剛好重疊）。"""
+        """Whether the moving points come near other points: returns {moving point: target point} and the offset to
+        add to the whole group (so that the closest pair coincides exactly).
+        """
         dr = self.drag
         view = self.ctx.view
         rm = self.rm
@@ -923,7 +977,7 @@ class PointTool(MeshPick):
             if i is None:
                 continue
             w = dr["others"][i]
-            lim = R * (1.5 if prev.get(v) is w else 1.0)  # 已經吸住的要離開 1.5 倍遠才放開
+            lim = R * (1.5 if prev.get(v) is w else 1.0)  # already snapped: let go only 1.5 times as far away
             if d < lim and (best is None or d < best[0]):
                 best = (d, v, w, p)
         if best is None:
@@ -931,7 +985,7 @@ class PointTool(MeshPick):
         _d, v, w, p = best
         shift = rm.co(w) - p
         snaps = {v: w}
-        # 整組補上位移之後，其他剛好也疊到別的點上的一起合併
+        # After the offset is added to the whole group, others that happen to land on another point merge as well
         for u, q in zip(dr["verts"], new):
             if u is v:
                 continue
@@ -976,7 +1030,7 @@ class PointTool(MeshPick):
         dr, self.drag = self.drag, None
         ctx, rm = self.ctx, self.rm
         if not dr["moved"] or (co - dr["press"]).length < ctx.view.px(CLICK_PX) * 0.5 and not dr["snaps"]:
-            # 只點了一下：位置還原、拿掉復原點（不選取；選取要按 Shift）
+            # Only a click: restore the positions and drop the undo step (no selecting; selecting takes Shift)
             for v, P in zip(dr["verts"], dr["orig"]):
                 if v.is_valid:
                     rm.set_co(v, P)
@@ -996,10 +1050,12 @@ class PointTool(MeshPick):
         return flow_path(a, b) if self.sel_mode == "flow" else border_path(a, b)
 
     def _run_sel_op(self, op):
-        """照 op（雙擊的那條、anchor、雙擊前的選取）和目前的走法算出新的選取。"""
+        """Work out the new selection from op (the double-clicked edge, anchor, the selection before the double-click)
+        and the current walk mode.
+        """
         e, a = op["target"], op["anchor"]
         sel = [x for x in op["before"] if x.is_valid]
-        add = e not in sel  # 雙擊沒選的 = 選；雙擊已選的 = 取消
+        add = e not in sel  # double-click on an unselected edge = select; on a selected one = deselect
         path = self._sel_path(a, e) if a is not None and a.is_valid and a != e else None
         edges, kind = (self._sel_whole(e), "loop") if path is None else (path, "span")
         if add:
@@ -1013,7 +1069,9 @@ class PointTool(MeshPick):
         self._fill_cache = None
 
     def _set_sel_mode(self, mode):
-        """換走法；選取從上次雙擊之後都沒動過的話，用新的走法重做那次雙擊（像 Adjust Last Operation）。"""
+        """Switch the walk mode; if the selection has not changed since the last double-click, redo that double-click
+        with the new walk mode (like Adjust Last Operation).
+        """
         if mode == self.sel_mode:
             return False
         self.sel_mode = _sel_mode[0] = mode
@@ -1025,7 +1083,7 @@ class PointTool(MeshPick):
 
     @staticmethod
     def _chains(edges):
-        """已選的邊分成一段段連續的鏈：[(點, 邊, 是否封閉)]。"""
+        """The selected edges split into connected chains: [(verts, edges, closed)]."""
         es = set(edges)
         by_v = {}
         for e in es:
@@ -1041,7 +1099,7 @@ class PointTool(MeshPick):
         return out
 
     def _sel_loop(self):
-        """已選的邊剛好是一整圈封閉的邊界：回傳那圈的點，否則 None。"""
+        """The selected edges are exactly one whole closed border: returns the points of that loop, otherwise None."""
         sel = self._sel_edges()
         if len(sel) < 3:
             return None
@@ -1055,7 +1113,9 @@ class PointTool(MeshPick):
         return verts
 
     def _sel_fill(self):
-        """選取是一整圈時的填洞預覽（PatchMesh，填不了是 None）；回傳 (點, patch)。"""
+        """Hole-fill preview when the selection is a whole loop (PatchMesh, or None when it cannot be filled);
+        returns (verts, patch).
+        """
         loop = self._sel_loop()
         if loop is None:
             self._fill_cache = None
@@ -1069,12 +1129,14 @@ class PointTool(MeshPick):
         return loop, self._fill_cache[1]
 
     def _fill_is_outer(self):
-        """上一次的填洞預覽：選的那圈是一塊網格的外框（面在圈裡面），不是洞。"""
+        """Last hole-fill preview: the selected loop is the outside of a patch (faces inside the loop), not a hole."""
         c = self._fill_cache
         return c is not None and c[2]
 
     def _fill_covers_faces(self, loop, pm):
-        """填洞的格子落在原本的面那一側：大部分的邊上，緊鄰的預覽面和原本的面在邊的同一側。"""
+        """The fill grid lands on the side of the original faces: along most edges, the adjacent preview face and
+        the original face are on the same side of the edge.
+        """
         rm = self.rm
         if not pm.faces:
             return False
@@ -1105,14 +1167,14 @@ class PointTool(MeshPick):
         return votes > 0 and 2 * same > votes
 
     def on_esc(self):
-        """Esc（沒在拖）：先取消刀子，再清掉選取。Esc 不會離開工具（Tab 才會）。"""
+        """Esc (no drag): cancel the knife first, then clear the selection. Esc does not leave the tool (Tab does)."""
         if self.knife.active:
             self.knife.clear()
             return True
         return self._clear_sel()
 
     def _clear_sel(self):
-        """清掉選取的邊（Esc、不按 Shift 點一下）；本來就沒選回傳 False。"""
+        """Clear the selected edges (Esc, or a click without Shift); returns False when nothing was selected."""
         had = bool(self._sel_edges())
         self.sel = []
         self._fill_cache = None
@@ -1121,18 +1183,20 @@ class PointTool(MeshPick):
         return had
 
     def on_rmb(self, co):
-        """右鍵（沒在拖、沒按修飾鍵）：刀子加一個點。右鍵不會離開工具。"""
+        """RMB (no drag, no modifier key): adds a knife point. RMB does not leave the tool."""
         if self.edit is not None:
-            self.edit = self.edit_hover = None  # 正在編輯的那條面先定案
+            self.edit = self.edit_hover = None  # finish the strip being edited first
             self._drop_choice()
         self.knife.on_press(co)
         self.hover = None
         return True
 
-    # ------------------------------------------------------------------ 選取的按鈕：已選幾條、兩種走法
+    # ------------------------------------------------------------------ Selection buttons: count, the two walk modes
 
     def _sel_anchor_edge(self, sel):
-        """按鈕跟著的那條邊：最後選的（雙擊的那條）；看不到就往前找看得到的。"""
+        """The edge the buttons stick to: the one selected last (the double-clicked one); when it is not visible,
+        go back through the earlier ones for one that is.
+        """
         view = self.ctx.view
         order = list(sel)
         if self._anchor is not None and self._anchor in sel:
@@ -1146,8 +1210,10 @@ class PointTool(MeshPick):
         return None
 
     def _sel_panel_rects(self, bounds=None):
-        """已選幾條 + 兩個走法按鈕的位置（region 座標），和拉完一條面的 Free / Precise 一樣放在
-        最後選的那條邊的右下方。沒有選取（或那條邊看不到）回傳 None。"""
+        """Positions (region coordinates) of the selected-edge count + the two walk-mode buttons, placed like the
+        Free / Precise of a pulled strip, at the lower right of the edge selected last. Returns None when nothing is
+        selected (or that edge is not visible).
+        """
         sel = self._sel_edges()
         if not sel:
             return None
@@ -1165,7 +1231,9 @@ class PointTool(MeshPick):
                 "flow": (x1, y0, x1 + bw, y0 + h), "border": (x1 + bw + gap, y0, x1 + 2 * bw + gap, y0 + h)}
 
     def _sel_panel_at(self, co):
-        """點在選取的按鈕上：回傳按到的走法（"flow" / "border"）、數字那格是 "panel"，不在上面是 None。"""
+        """Click on the selection buttons: returns the walk mode that was hit ("flow" / "border"), "panel" for the
+        count cell, None when not on them.
+        """
         if co is None:
             return None
         rects = self._sel_panel_rects()
@@ -1178,10 +1246,12 @@ class PointTool(MeshPick):
         return None
 
     def ui_at(self, co):
-        """游標在工具自己的按鈕上（Free / Precise、選取的走法）：operator 直接用左鍵按，不管按鍵怎麼設。"""
+        """The cursor is on one of the tool's own buttons (Free / Precise, the selection walk modes): the operator
+        presses them with LMB directly, whatever the key settings are.
+        """
         return self._choice_at(co) is not None or self._sel_panel_at(co) is not None
 
-    # ------------------------------------------------------------------ 擠出已選的邊
+    # ------------------------------------------------------------------ Extrude the selected edges
 
     def _band_begin(self, co, edge, sel):
         rm, surf = self.rm, self.ctx.surface
@@ -1200,7 +1270,7 @@ class PointTool(MeshPick):
         self.hover = None
 
     def _band_path(self, co):
-        """拖曳路徑（表面上的點）：存下來的點 + 游標現在的位置。"""
+        """Drag path (points on the surface): the stored points + the cursor's current position."""
         dr = self.drag
         hit = self.ctx.view.hit(self.ctx.surface, co)
         path = dr["path"]
@@ -1212,7 +1282,7 @@ class PointTool(MeshPick):
         return path + [H] if (H - path[-1]).length > 1e-9 else list(path)
 
     def _band_rows(self, path):
-        """Free：沿拖曳路徑把每段鏈整排搬過去（剛體，跟著路徑轉，每排最多轉 MAX_BEND）。"""
+        """Free: move each chain along the drag path as rigid rows (turns with the path, at most MAX_BEND per row)."""
         dr = self.drag
         surf = self.ctx.surface
         L = core.polyline_length(path)
@@ -1264,11 +1334,11 @@ class PointTool(MeshPick):
         return out
 
     def _band_target(self, co, ref):
-        """游標靠近別的邊界：找要接上去的那幾條邊。
+        """The cursor is near another border: find the edges to join onto.
 
-        回傳 None（附近沒有邊界）、{"short": (需要, 有)}（那條邊界不夠長）、
-        或 {"verts": [...], "closed": bool}（點的順序已經對好，和來源鏈同方向）。
-        ref：來源鏈拖到游標這裡的樣子（Free 的最後一排），用來挑最貼近的那幾條邊。
+        Returns None (no border nearby), {"short": (needed, available)} (that border is not long enough),
+        or {"verts": [...], "closed": bool} (points already in order, same direction as the source chain).
+        ref: the source chain as dragged to the cursor (the last row of Free), used to pick the closest edges.
         """
         dr = self.drag
         if len(dr["chains"]) != 1:
@@ -1293,7 +1363,7 @@ class PointTool(MeshPick):
         k = ch["k"]
         co3 = [rm.co(v) for v in tverts]
         if ch["closed"]:
-            # 整圈接整圈：段數差偶數才能全 quad（中間用 3 → 1 轉接）
+            # Loop to loop: all-quad only if the segment counts differ by an even number (3 → 1 transitions in between)
             m = len(tedges)
             if not tclosed or used & set(tverts) or (m - k) % 2 or abs(m - k) // 2 > min(m, k):
                 return {"short": (k, m if tclosed else 0), "edges": tedges}
@@ -1308,7 +1378,7 @@ class PointTool(MeshPick):
         nv = len(tverts)
 
         def sharp(i):
-            # 邊界在這個點轉超過 60°（例如一塊網格的角）：接上去的那幾條邊不能跨過它
+            # The border turns more than 60° at this point (e.g. a patch corner): the edges to join must not cross it
             if not tclosed and (i == 0 or i == nv - 1):
                 return False
             a, b, c = co3[(i - 1) % nv], co3[i], co3[(i + 1) % nv]
@@ -1316,7 +1386,7 @@ class PointTool(MeshPick):
             return u.length > 1e-12 and w.length > 1e-12 and u.angle(w) > math.radians(60.0)
 
         j = tedges.index(best)
-        # 游標那條邊所在、沒有轉角的那一段有幾條邊
+        # How many edges there are in the corner-free stretch that contains the cursor's edge
         run = 1
         for step_ in (1, -1):
             i = j
@@ -1349,14 +1419,17 @@ class PointTool(MeshPick):
         return {"verts": [tverts[i] for i in order], "closed": False}
 
     def _band_precise(self, tgt, path):
-        """Precise：來源鏈和目標那幾條邊之間的面（Coons 格子，沿法線投到表面）。"""
+        """Precise: the faces between the source chain and the target edges (a Coons grid, projected onto the surface
+        along the normals).
+        """
         dr = self.drag
         rm, surf = self.rm, self.ctx.surface
         ch = dr["chains"][0]
         src = ch["pts"]
         dst = [rm.co(v) for v in tgt["verts"]]
         if dr["rails"] is None or dr["rails"][0] != tuple(v.index for v in tgt["verts"]):
-            # 接上去的那一刻記下拖曳路徑的彎度，之後移動游標不再改形狀（預覽穩定）
+            # The bend of the drag path is recorded at the moment of joining; moving the cursor afterward no longer
+            # changes the shape (stable preview)
             dr["rails"] = (tuple(v.index for v in tgt["verts"]), [p.copy() for p in path])
         shape = dr["rails"][1]
         cum = core.cumulative(shape)
@@ -1430,7 +1503,7 @@ class PointTool(MeshPick):
             self.sel = []
             return n
         if (co - dr["press"]).length < ctx.view.px(CLICK_PX):
-            self._toggle_sel(dr["edge"])  # 沒拉出去：點一下已選的邊 = 取消選取
+            self._toggle_sel(dr["edge"])  # not pulled out: a click on a selected edge = deselect
         return 0
 
     def _band_faces(self):
@@ -1439,7 +1512,7 @@ class PointTool(MeshPick):
             return len(dr["patch"].faces)
         return sum((len(rows) - 1) * ch["k"] for ch, rows in zip(dr["chains"], dr["rows"]))
 
-    # ------------------------------------------------------------------ 事件
+    # ------------------------------------------------------------------ Events
 
     def on_event(self, event, co):
         if event.type == 'LEFTMOUSE':
@@ -1447,7 +1520,7 @@ class PointTool(MeshPick):
             r = self._on_event(event, co)
             if (event.value == 'RELEASE' and plain is not None and co is not None
                     and (co - plain).length < self.ctx.view.px(CLICK_PX)):
-                self._clear_sel()  # 不按 Shift 點一下（沒拖）任何地方 = 取消全部選取
+                self._clear_sel()  # a click anywhere without Shift (no drag) = deselect everything
             return r
         return self._on_event(event, co)
 
@@ -1458,7 +1531,7 @@ class PointTool(MeshPick):
         self.mouse = co
         shift_keys = {'LEFT_SHIFT', 'RIGHT_SHIFT'}
         if (t in shift_keys and v == 'RELEASE') or (t not in shift_keys and not event.shift):
-            self.yellow = False  # 放開 Shift（拖曳中放開也算）就解除黃色筆刷
+            self.yellow = False  # releasing Shift (also in the middle of a drag) ends the yellow brush
 
         if self.drag is not None:
             return self._on_drag(event, co)
@@ -1468,8 +1541,9 @@ class PointTool(MeshPick):
             if t in {'LEFT_SHIFT', 'RIGHT_SHIFT'}:
                 shift = v == 'PRESS'
                 if v == 'PRESS' and not ctrl and not self.yellow and not getattr(event, "is_repeat", False):
-                    # 在網格外按下 Shift（點和點之間的補面除外）：鎖成黃色平滑筆刷，直到放開 Shift；
-                    # 按在邊界的邊外面也一樣（要拉面就在網格上或邊上按 Shift）
+                    # Shift pressed off the mesh (a fill between points excepted): locks to the yellow smooth brush
+                    # until Shift is released; pressing outside a border edge does the same
+                    # (to pull faces, press Shift over the mesh or on an edge)
                     self.yellow = (not self._over_mesh(co) and self._fill_preview(co) is None
                                    and self._edge_grab(co, EDGE_ON_PX) is None)
             if t in {'LEFT_CTRL', 'RIGHT_CTRL'}:
@@ -1482,12 +1556,12 @@ class PointTool(MeshPick):
             return False
 
         if t == 'RIGHTMOUSE' and v == 'RELEASE' and self.knife.press is not None:
-            self.knife.on_release(co)  # 右鍵拖曳 = 刀子拉一段直線
+            self.knife.on_release(co)  # RMB drag = the knife draws a straight segment
             return True
 
         if t == 'LEFTMOUSE' and v == 'PRESS' and event.alt:
             if self.edit is not None:
-                self.edit = None  # 正在編輯的那條面先定案
+                self.edit = None  # finish the strip being edited first
                 self.edit_hover = None
             self._drop_choice()
             self._slice_begin(co)
@@ -1499,12 +1573,13 @@ class PointTool(MeshPick):
                 self._set_choice(which)
                 return True
             if self.choice["mode"] == "free":
-                self._drop_choice()  # Free：做別的事就定案
+                self._drop_choice()  # Free: doing anything else finishes it
 
         if t == 'LEFTMOUSE' and v == 'PRESS':
             which = self._sel_panel_at(co)
             if which is not None:
-                # 下方的選取面板：按鈕換走法；面板其他地方點了也不會畫到模型上
+                # The selection panel below: the buttons switch the walk mode; clicking elsewhere on the panel does not
+                # draw on the model either
                 if which in ("flow", "border"):
                     self._set_sel_mode(which)
                 self.drag = {"kind": "noop"}
@@ -1520,7 +1595,8 @@ class PointTool(MeshPick):
                     self.edit.begin_drag(pick)
                     self.drag = {"kind": "curve", "which": pick}
                     return True
-                # 點在別的地方：這條面定案，曲線消失；沒按修飾鍵的這一下只用來定案
+                # Click somewhere else: the strip is finished and the curve disappears; without a modifier key this
+                # click does nothing but finish it
                 self.edit = None
                 self.edit_hover = None
                 self._drop_choice()
@@ -1544,20 +1620,21 @@ class PointTool(MeshPick):
                 self._relax(co)
                 self.hover = None
             elif shift:
-                # 邊亮著 = 從那條邊拉出一條面；有補面預覽就建面；
-                # 在既有網格上沒預覽 = 平滑（邊界不動）；網格外沒預覽 = 連邊界一起平滑
+                # Edge lit = pull a strip out of that edge; with a fill preview the face is built;
+                # no preview, over the existing mesh = smooth (the border stays put);
+                # no preview, off the mesh = smooth the border as well
                 grab = self._edge_grab(co)
                 if grab is not None:
                     e = grab["edge"]
                     if getattr(event, "double", False):
-                        # Shift+雙擊：選 / 取消一段，或順著佈線選一整圈（_double_click）
+                        # Shift+double-click: (de)select a span, or a whole loop along the edge flow (_double_click)
                         self._double_click(e)
                         self.drag = {"kind": "noop"}
                         self.hover = None
                         return True
                     sel = self._sel_edges()
                     if e in sel and len(sel) >= 2:
-                        self._band_begin(co, e, sel)  # 按在已選的邊上：一起擠出
+                        self._band_begin(co, e, sel)  # pressed on a selected edge: extrude them together
                         return True
                     ctx.push_undo()
                     a, b = grab["verts"]
@@ -1576,10 +1653,10 @@ class PointTool(MeshPick):
                     self._relax(co)
                 self.hover = None
             else:
-                self._plain_click = co.copy()  # 放開時沒拖 = 點一下：清掉選取（on_event）
+                self._plain_click = co.copy()  # released without dragging = a click: clears the selection (on_event)
                 tgt = self._move_target(co)
                 kind = tgt["kind"] if tgt is not None else None
-                if kind in ("medge", "mface"):  # 不按 Shift：只移動，不選取
+                if kind in ("medge", "mface"):  # without Shift: only moves, never selects
                     self._group_begin(co, tgt)
                     return True
                 vert = tgt["vert"] if kind == "vert" else None
@@ -1587,7 +1664,7 @@ class PointTool(MeshPick):
                 if vert is None:
                     hit = ctx.view.hit(ctx.surface, co)
                     if hit is None:
-                        ctx.drop_undo()  # 點在模型外：什麼都沒改（只取消選取，見 on_event）
+                        ctx.drop_undo()  # clicked off the model: nothing changed (it only deselects, see on_event)
                         return True
                     vert = rm.new_vert(hit[0])
                     rm.changed()
@@ -1597,7 +1674,7 @@ class PointTool(MeshPick):
             return True
         return False
 
-    # ------------------------------------------------------------------ Alt+左鍵：視角切片
+    # ------------------------------------------------------------------ Alt+LMB: slice
 
     def _slice_begin(self, co):
         self.drag = slice_cut.gesture_begin(co)
@@ -1607,7 +1684,7 @@ class PointTool(MeshPick):
     def _slice_update(self, co=None):
         slice_cut.gesture_update(self.ctx, self.drag, self.slice_scale, co)
 
-    # ------------------------------------------------------------------ 拉完一條面：Free / Precise
+    # ------------------------------------------------------------------ After pulling a strip: Free / Precise
 
     def _drop_choice(self):
         ch, self.choice = self.choice, None
@@ -1618,7 +1695,7 @@ class PointTool(MeshPick):
             ch["precise"][0].free()
 
     def _set_choice(self, mode):
-        """Free：回到放開左鍵前拉出來的樣子（沒有曲線）；Precise：回到曲線編輯。"""
+        """Free: back to the shape pulled out before LMB was released (no curve); Precise: back to curve editing."""
         ch = self.choice
         if ch is None or ch["mode"] == mode:
             return False
@@ -1668,7 +1745,7 @@ class PointTool(MeshPick):
         ctx = self.ctx
         rm = self.rm
         kind = self.drag["kind"]
-        if kind == "noop":  # 雙擊選取之後的放開
+        if kind == "noop":  # the release after a double-click selection
             if (t == 'LEFTMOUSE' and v == 'RELEASE') or (v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}):
                 self.drag = None
                 self._update_hover(co, event.shift, event.ctrl)
@@ -1677,7 +1754,7 @@ class PointTool(MeshPick):
             if t in MOVE:
                 self._band_update(co)
             elif t in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and v == 'PRESS':
-                # 滾輪：每排的深度（往上 = 密）
+                # Wheel: depth of each row (up = denser)
                 self.drag["step"] *= 0.85 if t == 'WHEELUPMOUSE' else 1 / 0.85
                 self.drag["pkey"] = None
                 self._band_update(co)
@@ -1685,7 +1762,7 @@ class PointTool(MeshPick):
                 self._band_release(co)
                 self._update_hover(co, event.shift, event.ctrl)
             elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-                self.drag = None  # 取消：什麼都不建（拖曳中沒有改網格）
+                self.drag = None  # cancel: nothing is built (the mesh was not changed during the drag)
                 self._update_hover(co, event.shift, event.ctrl)
             return True
         if kind == "slice":
@@ -1703,7 +1780,7 @@ class PointTool(MeshPick):
                     slice_cut.apply(rm, pl, ctx.surface)
                 self._update_hover(co, event.shift, event.ctrl)
             elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-                self.drag = None  # 取消，什麼都不切
+                self.drag = None  # cancel, nothing is cut
                 self._update_hover(co, event.shift, event.ctrl)
             return True
         if kind == "gmove":
@@ -1713,16 +1790,18 @@ class PointTool(MeshPick):
                 self._group_release(co)
                 self._update_hover(co, event.shift, event.ctrl)
             elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-                ctx.undo()  # 拖到一半取消：回到按下之前
+                ctx.undo()  # cancelled mid-drag: back to before the press
                 self.drag = None
                 self._update_hover(co, event.shift, event.ctrl)
             return True
         if v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
             if kind == "delete":
-                self.drag = None  # 取消標記，什麼都不刪
+                self.drag = None  # cancel the marking, delete nothing
                 self._update_hover(co, event.shift, event.ctrl)
             elif kind in ("strip", "curve", "move"):
-                ctx.undo()  # 拉到一半取消：回到按下之前（長出來的面拿掉 / 曲線和軟選取帶動的網格還原 / 點回原位）
+                # Cancelled mid-drag: back to before the press (grown faces are removed / the mesh dragged along by the
+                # curve and soft selection is restored / the point returns to its place)
+                ctx.undo()
                 self.drag = None
                 self._update_hover(co, event.shift, event.ctrl)
             return True
@@ -1733,7 +1812,7 @@ class PointTool(MeshPick):
                     snap = self._vert_snap(co, vert)
                     self.drag["snap"] = snap
                     if snap is not None:
-                        rm.set_co(vert, rm.co(snap))  # 吸過去：放開就合併
+                        rm.set_co(vert, rm.co(snap))  # snapped: merges on release
                         rm.changed()
                     else:
                         hit = ctx.view.hit(ctx.surface, co)
@@ -1767,11 +1846,11 @@ class PointTool(MeshPick):
                 rows = self.drag["rows"]
                 end_origin = self._connect()
                 if len(rows) < 2:
-                    ctx.drop_undo()  # 只點了一下、沒拉出去：沒長面
+                    ctx.drop_undo()  # only a click, nothing pulled out: no faces grown
                     if (co - self.drag["press"]).length < ctx.view.px(CLICK_PX):
-                        self._toggle_sel(self.drag["edge"])  # 點一下邊界的邊 = 選取 / 取消選取
+                        self._toggle_sel(self.drag["edge"])  # click on a border edge = select / deselect
                 elif all(x.is_valid for r in rows for x in r):
-                    raw = rm.snapshot()  # Free：放開前拉出來的樣子
+                    raw = rm.snapshot()  # Free: the shape pulled out before the release
                     last = rows[-1]
                     anchor = (rm.co(last[0]) + rm.co(last[1])) / 2
                     self.edit = StripEdit.from_rows(ctx, rows, self.drag["origin"], end_origin)
@@ -1792,12 +1871,14 @@ class PointTool(MeshPick):
                 brush.resize(self.ctx, up)
             return True
         if event.shift and not event.ctrl:
-            brush.resize(self.ctx, up)  # 和面模式一樣，Shift+滾輪也是筆刷大小
+            brush.resize(self.ctx, up)  # as in Face mode, Shift+wheel is the brush size too
             return True
         return False
 
     def confirm(self):
-        """Enter：刀子有刀線就照它切；剛長出來的那條面定案；選取是一整圈封閉的邊界時把洞填起來。"""
+        """Enter: cut along the knife line if there is one; finish the strip that was just grown; fill the hole when
+        the selection is a whole closed border.
+        """
         if len(self.knife.pts) >= 2:
             self.ctx.push_undo()
             n = self.knife.apply()
@@ -1828,7 +1909,7 @@ class PointTool(MeshPick):
         self._last_click = None
         self.knife.clear()
 
-    # ------------------------------------------------------------------ 顯示
+    # ------------------------------------------------------------------ Display
 
     def status(self):
         if self.edit is not None:
@@ -1887,7 +1968,7 @@ class PointTool(MeshPick):
     def _draw_band(self, p, dr):
         rm = self.rm
         if dr["target"] is not None and dr["patch"] is not None:
-            # Precise：接起來的結果（和面模式的預覽一樣是藍色格線）＋要接上的那幾條邊
+            # Precise: the joined result (blue grid lines like the Face mode preview) + the edges to join onto
             lines, tris = patch_draw_lists(dr["patch"])
             p.tris(tris, COLOR_FILL)
             p.lines(lines, COLOR_GRID, 2.0)
@@ -1915,7 +1996,7 @@ class PointTool(MeshPick):
             if dr is None:
                 _loop, pm = self._sel_fill()
                 if pm is not None:
-                    lines, tris = patch_draw_lists(pm)  # 一整圈：填洞預覽，Enter 建
+                    lines, tris = patch_draw_lists(pm)  # a whole loop: hole-fill preview, Enter builds it
                     p.tris(tris, COLOR_FILL)
                     p.lines(lines, COLOR_GRID, 1.5)
         if dr is not None and dr["kind"] == "band":
@@ -1936,10 +2017,11 @@ class PointTool(MeshPick):
             p.tris([a, b, c, a, c, d], COLOR_FILL)
             p.lines([a, b, b, c, c, d, d, a], COLOR_FILL_EDGE, 2.5)
             if kind == "connect":
-                p.lines(h["edge"], COLOR_LOOP, 7.0)  # 要接上的那條邊
+                p.lines(h["edge"], COLOR_LOOP, 7.0)  # the edge to join onto
                 p.points(h["edge"], COLOR_HOVER, 7.0)
         elif kind == "edge":
-            # 黃色（和 Ctrl 的 loop 預覽同色），兩端加白點：邊很短、被面板蓋住時也看得到
+            # Yellow (same color as the Ctrl loop preview), white dots at both ends: still visible when the edge is
+            # very short or covered by the panel
             p.lines(h["pts"], COLOR_LOOP, 7.0)
             p.points(h["pts"], COLOR_HOVER, 7.0)
         elif kind == "loop":
@@ -1950,15 +2032,15 @@ class PointTool(MeshPick):
         elif kind == "vert":
             p.points(h["pts"], COLOR_HOVER, 15.0)
         elif kind == "medge":
-            p.lines(h["pts"], COLOR_MOVE, 4.0)  # 這條邊可以拖
+            p.lines(h["pts"], COLOR_MOVE, 4.0)  # this edge can be dragged
         elif kind == "mface":
             pts = h["pts"]
             tris = [x for i in range(1, len(pts) - 1) for x in (pts[0], pts[i], pts[i + 1])]
-            p.tris(tris, (1.0, 1.0, 1.0, 0.12))  # 這個面可以拖
+            p.tris(tris, (1.0, 1.0, 1.0, 0.12))  # this face can be dragged
             p.lines([x for a, b in zip(pts, pts[1:] + pts[:1]) for x in (a, b)], COLOR_MOVE, 1.5)
 
     def draw_2d(self, p):
-        """頂點畫在 2D（只畫看得到的），筆刷圈。"""
+        """Vertices drawn in 2D (visible ones only), and the brush ring."""
         scr = self._screen()
         loose, other = [], []
         for v in self.rm.bm.verts:
@@ -1989,7 +2071,7 @@ class PointTool(MeshPick):
         self._draw_sel_panel(p)
 
     def _draw_snap(self, p, v, label=True):
-        """拖點吸住別的點：那個點外面一圈黃色，旁邊寫 merge。"""
+        """Dragged point snapped to another point: a yellow ring around that point, "merge" written beside it."""
         s = self.ctx.view.to2d(self.rm.co(v))
         if s is None:
             return
@@ -2009,7 +2091,9 @@ class PointTool(MeshPick):
             pass
 
     def _draw_sel_panel(self, p):
-        """有選取的邊時，最後選的那條邊旁邊：已選幾條、兩種走法的按鈕（和 Free / Precise 一樣的小按鈕）。"""
+        """With edges selected, next to the edge selected last: the count of selected edges and the buttons for the
+        two walk modes (small buttons like Free / Precise).
+        """
         dr = self.drag
         if dr is not None and dr["kind"] != "noop":
             return
@@ -2057,7 +2141,7 @@ class PointTool(MeshPick):
                 pass
 
     def _draw_choice(self, p):
-        """拉完一條面後跳出的切換：Free（放開前的樣子）/ Precise（曲線編輯）。"""
+        """The switch that pops up after pulling a strip: Free (shape before the release) / Precise (curve editing)."""
         rects = self._choice_rects()
         if rects is None:
             return

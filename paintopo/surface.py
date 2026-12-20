@@ -1,4 +1,4 @@
-"""高模表面查詢（依賴 mathutils.bvhtree）。"""
+"""Queries on the high-poly surface (relies on mathutils.bvhtree)."""
 
 import math
 
@@ -11,10 +11,10 @@ from . import core
 
 
 class Surface:
-    """Source 高模的 BVH，對外一律用世界座標。
+    """BVH of the Source high-poly; callers always work in world space.
 
-    BVHTree.FromObject 建在物件局部座標（C 端建樹，百萬面也快），
-    查詢時把射線 / 點轉進局部座標，結果再轉回世界座標。
+    BVHTree.FromObject builds the tree in the object's local space (built in C, fast even with millions of faces);
+    a query converts the ray / point to local space and the result back to world space.
     """
 
     def __init__(self, obj, depsgraph):
@@ -23,12 +23,12 @@ class Surface:
         self.mw = obj.matrix_world.copy()
         self.imw = self.mw.inverted()
         self.imw3 = self.imw.to_3x3()
-        self.nmat = self.imw3.transposed()  # 法線用逆轉置矩陣
+        self.nmat = self.imw3.transposed()  # normals use the inverse transpose
         self.size = max(obj.dimensions) or 1.0
         self._tris = None
 
     def tri_arrays(self):
-        """高模的頂點（局部座標，float64 (n, 3)）和三角形（int (m, 3)），numpy；第一次用到才建。"""
+        """High-poly vertices (local space, float64 (n, 3)) and triangles (int (m, 3)), numpy; built on first use."""
         if self._tris is None:
             ob = self.obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
             me = ob.to_mesh()
@@ -64,7 +64,9 @@ class Surface:
         return hit[1] if hit is not None else Vector((0.0, 0.0, 1.0))
 
     def project(self, p, normal=None):
-        """投到表面：有預期法線就從外側沿法線往回打，打不到才用最近點。"""
+        """Project onto the surface: with an expected normal, cast a ray back along it from the outside; the nearest
+        point is used only when that ray misses.
+        """
         near = self.nearest(p)
         if near is None:
             return None
@@ -79,7 +81,7 @@ class Surface:
         return near
 
     def line(self, a, b, segments, na=None, nb=None):
-        """表面上 a→b 的「直線」：3D 直線取樣後逐點投影，頭尾不動。"""
+        """A "straight line" a→b on the surface: sample the 3D segment and project each sample; both ends stay put."""
         segments = max(1, int(segments))
         out = [a.copy()]
         for k in range(1, segments):
@@ -92,7 +94,7 @@ class Surface:
         return out
 
     def resample_on(self, pts, spacing):
-        """3D 等弧長重取樣，內部點投回表面；頭尾不動。"""
+        """Resample at equal arc length in 3D; inner points are projected back onto the surface, both ends stay put."""
         segments = max(2, math.ceil(core.polyline_length(pts) / max(spacing, 1e-9)))
         out = core.resample(pts, segments)
         for i in range(1, len(out) - 1):

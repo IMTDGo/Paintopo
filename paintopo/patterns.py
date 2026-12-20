@@ -1,17 +1,17 @@
-"""封閉區域的四邊形填法，以及決定分段數的整數求解。
+"""Quad fill patterns for closed areas, and the integer solve that decides the segment counts.
 
-任意角數的封閉區域都拆成數塊規則格子（Coons patch）：
+A closed area with any number of corners is split into a few regular grids (Coons patches):
 
-  4 個角   整塊一張格子，對邊段數相同
-  3、5、6… 個角   中點分割：中心點 + 每邊一條輻條，拆成 N 塊四邊形
-                   邊 i 的段數 = s(i-1) + s(i+1)（s 是輻條段數）
-  2 個角   兩條邊各加一個虛擬角，變成 4 角
-  1 個角   加 3 個虛擬角
-  0 個角（圓）  4 個虛擬角 + 內方塊 + 外環（避免圓周上出現 180° 的格子角）
+  4 corners           the whole area is one grid, opposite sides have the same segment count
+  3, 5, 6… corners    midpoint subdivision: a center point + one spoke per side, split into N quad patches
+                      segment count of side i = s(i-1) + s(i+1) (s is the spoke segment count)
+  2 corners           each of the two sides gets one virtual corner, making 4 corners
+  1 corner            3 virtual corners are added
+  0 corners (circle)  4 virtual corners + inner square + outer ring (avoids 180° grid corners on the circumference)
 
-所有段數（筆畫、輻條、虛擬角位置）一起放進一個整數問題：
-  最小化 Σ w·(x − 理想值)²，限制條件是上面那些線性等式。
-用「先解連續最小平方，挑最接近整數的變數固定，再重解」的貪婪取整。
+All segment counts (strokes, spokes, virtual corner positions) go into one integer problem together:
+  minimize Σ w·(x − ideal)², subject to the linear equalities above.
+Greedy rounding: "first solve the continuous least squares, fix the variable closest to an integer, then solve again".
 """
 
 import bisect
@@ -24,19 +24,22 @@ from . import core
 
 
 # ---------------------------------------------------------------------------
-# 整數求解
+# Integer solve
 # ---------------------------------------------------------------------------
 
 def _solve_lambda(M, r):
-    """(A W⁻¹ Aᵀ) λ = r 的最小範數解。M 是對稱半正定的，可能奇異（等式互相重複）。
+    """Minimum-norm solution of (A W⁻¹ Aᵀ) λ = r. M is symmetric positive semi-definite and may be singular
+    (equalities that repeat each other).
 
-    不用 np.linalg.pinv：它走一般的 SVD（gesdd），矩陣大一點又奇異時會丟
-    「SVD did not converge」，而且很慢。對稱矩陣用 eigh，很小的特徵值當成 0。
-    真的算不出來就回傳 0（等於直接用理想值），不要讓整個工具停掉。
+    np.linalg.pinv is not used: it goes through the general SVD (gesdd), which throws "SVD did not converge" when
+    the matrix is a bit larger and singular, and it is slow. For a symmetric matrix eigh is used, and very small
+    eigenvalues are treated as 0.
+    If it really cannot be computed, return 0 (the same as using the ideal values directly) instead of stopping
+    the whole tool.
     """
     if not (np.all(np.isfinite(M)) and np.all(np.isfinite(r))):
         return np.zeros(len(r))
-    # numpy 的 LAPACK 錯誤不一定是 LinAlgError（有時是 ValueError / SystemError）：全部接住
+    # numpy's LAPACK errors are not always LinAlgError (sometimes ValueError / SystemError): catch them all
     try:
         w, V = np.linalg.eigh(M)
         cut = 1e-9 * max(1.0, float(np.abs(w).max()))
@@ -66,7 +69,9 @@ class IntProblem:
         self.rows = []
 
     def var(self, key, ideal, weight=1.0, fixed=None, lo=1):
-        """lo：下限（段數至少 1）；None = 不限（例如 3→1 轉接的組數，可以是 0 或負的）。"""
+        """lo: lower bound (a segment count is at least 1); None = no bound (e.g. the number of 3→1 transition
+        units, which may be 0 or negative).
+        """
         ideal = float(ideal)
         if not math.isfinite(ideal):
             ideal = float(lo) if lo is not None else 0.0
@@ -88,12 +93,14 @@ class IntProblem:
         self.rows.append({k: c for k, c in row.items() if c})
         return len(self.rows) - 1
 
-    # ---------------------------------------------------------------- 分組
+    # ---------------------------------------------------------------- Grouping
 
     def _groups(self, rows, free):
-        """rows（等式編號）裡只看 free 變數連起來的幾組：[(rows, vars)]，vars 保持 free 的順序。
+        """The groups that rows (equality indices) form when linked through the free variables only: [(rows, vars)],
+        with vars kept in the order of free.
 
-        沒有共用變數的兩組互不影響：最小平方解、取整都可以分開做，結果和一起做一樣。
+        Two groups with no shared variable do not affect each other: the least-squares solve and the rounding
+        can be done separately, and the result is the same as doing them together.
         """
         parent = {k: k for k in free}
 
@@ -123,10 +130,10 @@ class IntProblem:
                 g[1].append(k)
         return list(groups.values())
 
-    # ---------------------------------------------------------------- 連續解 + 取整
+    # ---------------------------------------------------------------- Continuous solution + rounding
 
     def _ls(self, rows, free, values):
-        """free 變數的連續最小平方解（其他變數用 values 的值）：{變數: 值}。"""
+        """Continuous least-squares solution of the free variables (the others come from values): {variable: value}."""
         col = {k: i for i, k in enumerate(free)}
         A = np.zeros((len(rows), len(free)))
         b = np.zeros(len(rows))
@@ -144,17 +151,21 @@ class IntProblem:
         return dict(zip(free, x.tolist()))
 
     def _greedy(self, rows, free, values):
-        """逐一取整：每次重解連續最小平方，把最接近整數的變數固定下來（寫進 values）。
+        """Round one variable at a time: each time, solve the continuous least squares again and fix the variable
+        closest to an integer (written into values).
 
-        固定一個變數之後，剩下的變數常常會斷成互不相關的幾組：各組分開解，矩陣小很多。
+        Once a variable is fixed, the remaining ones often fall apart into unrelated groups: each group is
+        solved separately, with much smaller matrices.
         """
         stack = self._groups(rows, [k for k in free if k not in values])
         while stack:
             grows, gfree = stack.pop()
             while gfree:
                 x = self._ls(grows, gfree, values)
-                # 連續解不知道「至少 1 段」：先把掉到下限以下的變數（掉最多的先）固定成下限再重解，
-                # 不然最後取整時才被夾回 1，等式就斷了（例如貼在 2 段網格邊上的三角形，兩根輻條一定都是 1）
+                # The continuous solution does not know about "at least 1 segment": first fix the variables that fell
+                # below their lower bound (the furthest below first) to that bound and solve again;
+                # otherwise they only get clamped back to 1 in the final rounding and the equalities break (e.g. a
+                # triangle sitting on a 2-segment mesh edge: both spokes have to be 1)
                 low = [k for k in gfree if self.lo[k] is not None and x[k] < self.lo[k] - 1e-6]
                 if low:
                     k = min(low, key=lambda k: x[k] - self.lo[k])
@@ -180,12 +191,15 @@ class IntProblem:
         return sum(self.weight[k] * (values[k] - self.ideal[k]) ** 2 for k in keys)
 
     def _solve_group(self, rows, free, max_trials, per_round):
-        """一組的解：(free 變數的值, 解不出來的等式)。
+        """Solution of one group: (values of the free variables, equalities that could not be solved).
 
-        逐一取整不會回頭，可能卡在整數上無解的地方。最常見的是奇偶：用四邊形填滿的區域，
-        外圈段數一定是偶數，例如一筆畫的圓理想段數 10.8，取整成 11 就無解。
-        所以有等式解不出來時，試著把那些等式裡的變數 ±1（離理想值近的先試）再解一次。
-        每一輪最多試 per_round 種，採用解不出來的等式最少、離理想段數最近的那一種；總共最多 max_trials 次。
+        Rounding one at a time never goes back, so it can get stuck where no integer solution exists. The most
+        common case is parity: an area filled with quads always has an even segment count around its outline;
+        e.g. a circle drawn in one stroke with an ideal count of 10.8 has no solution once that is rounded to 11.
+        So when some equalities cannot be solved, try ±1 on the variables in those equalities (closest to the
+        ideal value first) and solve again.
+        Each round tries at most per_round candidates and keeps the one with the fewest unsolved equalities and
+        the segment counts closest to the ideal ones; at most max_trials tries in total.
         """
         base = {k: v for r in rows for k, v in ((k, self.fixed.get(k)) for k in self.rows[r]) if v is not None}
         pos = {k: i for i, k in enumerate(free)}
@@ -222,10 +236,12 @@ class IntProblem:
         return [values[k] for k in free], bad
 
     def solve(self, max_trials=24, per_round=8, cache=None):
-        """回傳 (values, 解不出來的等式編號)。
+        """Returns (values, indices of the equalities that could not be solved).
 
-        等式依共用的變數分成互不相關的幾組，各組分開解（解不出來時的重試也只動那一組）。
-        cache（dict）：同一組問題（理想值、權重、等式都一樣）上次的解，畫面上沒動到的區域就不用重算。
+        The equalities are split by shared variables into unrelated groups, each solved separately (the retries
+        after a failure also touch that one group only).
+        cache (dict): the last solution of the same group problem (same ideal values, weights and equalities), so
+        areas that were not touched on screen are not computed again.
         """
         values = dict(self.fixed)
         used = {k for r in self.rows for k in r}
@@ -238,7 +254,7 @@ class IntProblem:
             else:
                 values[k] = self._clamp(k, round(self.ideal[k]))
         bad = set()
-        for r, row in enumerate(self.rows):  # 只有固定變數的等式：解不解得出來已經定了
+        for r, row in enumerate(self.rows):  # equalities with fixed variables only: solvable or not is already decided
             if all(k in self.fixed for k in row) and sum(c * self.fixed[k] for k, c in row.items()) != 0:
                 bad.add(r)
         for rows, gfree in self._groups(range(len(self.rows)), free):
@@ -266,11 +282,11 @@ class IntProblem:
 
 
 # ---------------------------------------------------------------------------
-# 預覽 / 寫入用的小網格
+# Small mesh used for the preview / for writing out
 # ---------------------------------------------------------------------------
 
 class PatchMesh:
-    """由數張格子拼成的四邊形網格；共用邊上的點座標完全相同，用座標合併。"""
+    """Quad mesh of several grids; points on a shared side have identical coordinates and are merged by coordinate."""
 
     def __init__(self):
         self.verts = []
@@ -317,7 +333,7 @@ class PatchMesh:
         return out
 
     def relax(self, nearest, iterations=10, factor=0.5):
-        """切向 Laplacian 平滑，邊界不動；每步投回表面。"""
+        """Tangential Laplacian smoothing, the border stays put; every step is projected back onto the surface."""
         if iterations <= 0:
             return self
         nbr = {}
@@ -354,7 +370,7 @@ class PatchMesh:
 
 
 # ---------------------------------------------------------------------------
-# 各種填法：輸入邊界點（已依段數取樣），輸出 PatchMesh
+# The fill patterns: border points in (already sampled to the segment counts), a PatchMesh out
 # ---------------------------------------------------------------------------
 
 def _grid(surface, bottom, right, top, left):
@@ -363,17 +379,20 @@ def _grid(surface, bottom, right, top, left):
 
 
 def fill_quad(surface, sides, relax=10):
-    """sides: 4 條邊界（逆時針，每條從角走到下一個角）。"""
+    """sides: 4 borders (counter-clockwise, each running from a corner to the next corner)."""
     s0, s1, s2, s3 = sides
     pm = PatchMesh().add_grid(_grid(surface, s0, s1, s2[::-1], s3[::-1]))
     return pm.relax(surface.nearest, relax)
 
 
 def _transition_row(pm, surface, lo, hi):
-    """lo（M 段）→ hi（m 段）一排面，M = m + 2u：u 個 3 → 1 轉接平均分散，其餘一對一。
+    """A row of faces lo (M segments) → hi (m segments), M = m + 2u: u transitions (3 → 1) spread evenly, the
+    rest one to one.
 
-    lo / hi 是 PatchMesh 的頂點索引（頭尾是兩旁的邊界點，不是封閉的圈）。
-    面的方向和 add_grid 一樣（lo 是下面那排）；M < m 時反過來做再把面翻回來。
+    lo / hi are PatchMesh vertex indices (the first and last are the border points on either side, not a closed
+    loop).
+    The faces are oriented as in add_grid (lo is the lower row); when M < m it is built the other way round and
+    the faces are flipped back.
     """
     M, m = len(lo) - 1, len(hi) - 1
     flip = M < m
@@ -405,11 +424,15 @@ def _transition_row(pm, surface, lo, hi):
 
 
 def _transition_counts(M, m, rows):
-    """長邊 M 段、短邊 m 段、中間 rows 排面：每排點的段數（從短邊那頭數起，rows + 1 個），沒辦法回傳 None。
+    """Long side M segments, short side m segments, rows rows of faces in between: the segment count of each row
+    of points (counted from the short side, rows + 1 values); returns None when it cannot be done.
 
-    每個轉接 3 → 1，在短的那排吃掉 1 段。同一排的轉接不相鄰（兩個轉接擠在一起會有接 6 條邊的點），
-    所以一排最多 ceil(短的段數 / 2) 個，差太多就分到好幾排，越靠長邊那排轉接越多，密度慢慢變。
-    排數不夠才允許擠在一起；還是不夠就做不到。轉接那幾排放在中間。
+    Every transition is 3 → 1 and uses up 1 segment of the shorter row. Transitions in the same row are not
+    adjacent (two transitions squeezed together give a vertex with 6 edges), so one row holds at most
+    ceil(shorter segment count / 2) of them; a larger difference is spread over several rows, with more
+    transitions the nearer a row is to the long side, so the density changes gradually.
+    Squeezing them together is allowed only when there are not enough rows; if that is still not enough, it
+    cannot be done. The rows with transitions are placed in the middle.
     """
     u = (M - m) // 2
     steps = None
@@ -436,11 +459,15 @@ def _transition_counts(M, m, rows):
 
 
 def fill_quad_transition(surface, sides, relax=10):
-    """四個角、有一組對邊段數不同（差偶數）：中間插 3 → 1 轉接，其他照一般格子。
+    """Four corners, one pair of opposite sides with different segment counts (differing by an even number):
+    3 → 1 transitions are inserted in the middle, the rest is a regular grid.
 
-    sides 和 fill_quad 一樣（逆時針，每條從角走到下一個角）。段數不同的那組對邊轉到上下，
-    每一排點用它那排的段數取 Coons 格子上的位置；相鄰兩排段數一樣就是一般的格子，不一樣就是一排轉接。
-    兩組對邊都對不上、差奇數，或排數不夠放轉接：回傳 None。
+    sides is as in fill_quad (counter-clockwise, each running from a corner to the next corner). The pair of
+    opposite sides with different counts is rotated to bottom and top; each row of points takes its positions
+    from the Coons grid of that row's segment count; two adjacent rows with the same count make a regular grid,
+    with different counts a row of transitions.
+    Neither pair of opposite sides matches, the difference is odd, or there are too few rows for the transitions:
+    returns None.
     """
     counts = [len(s) - 1 for s in sides]
     if counts[0] == counts[2] and counts[1] == counts[3]:
@@ -455,7 +482,7 @@ def fill_quad_transition(surface, sides, relax=10):
     if seq is None:
         return None
     if a > c:
-        seq = seq[::-1]  # 改成從底邊（第 0 排）數起
+        seq = seq[::-1]  # now counted from the bottom side (row 0)
     s0, s1, s2, s3 = sides
     bottom, right, top, left = s0, s1, s2[::-1], s3[::-1]
     grids = {}
@@ -484,7 +511,7 @@ def fill_quad_transition(surface, sides, relax=10):
 
 
 def split_closed(side, counts):
-    """把一條封閉邊界依段數切成幾段（每段頭尾共用點）。"""
+    """Cut one closed border into pieces by segment counts (adjacent pieces share an end point)."""
     out, k = [], 0
     for c in counts:
         out.append(side[k:k + c + 1])
@@ -493,7 +520,9 @@ def split_closed(side, counts):
 
 
 def fill_ngon(surface, sides, spokes, relax=10):
-    """中點分割：N 個角、N 條邊；邊 i 在 s(i-1) 段處切開，中心點連到切點。"""
+    """Midpoint subdivision: N corners, N sides; side i is cut at s(i-1) segments and the center point is
+    connected to the cut point.
+    """
     n = len(sides)
     pts = [p for s in sides for p in s[:-1]]
     centroid = sum(pts, Vector()) / len(pts)
@@ -517,7 +546,9 @@ def fill_ngon(surface, sides, spokes, relax=10):
 
 
 def fill_disk(surface, side, k, ring, relax=10):
-    """圓（沒有角）：外環 4 塊 + 內方塊。k = 四段弧的段數，ring = 外環的層數。"""
+    """Circle (no corners): 4 outer-ring patches + an inner square. k = segment counts of the four arcs,
+    ring = number of layers of the outer ring.
+    """
     arcs = split_closed(side, k)
     corners = [a[0] for a in arcs]
     pts = side[:-1]
@@ -544,7 +575,7 @@ def fill_disk(surface, side, k, ring, relax=10):
 
 
 def strip_grid(surface, centerline, columns, width, rows):
-    """沿中心線長出一條寬 width 的格子（線模式）。"""
+    """Grow a strip of grid along the center line, width wide (Line mode)."""
     pts = core.resample(centerline, columns)
     hits = [surface.nearest(p) for p in pts]
     pts = [h[0] if h is not None else p for h, p in zip(hits, pts)]
@@ -563,18 +594,20 @@ def strip_grid(surface, centerline, columns, width, rows):
 
 
 # ---------------------------------------------------------------------------
-# 封閉的洞：整圈邊界的段數固定，挑填法
+# Closed holes: the segment count of the whole border loop is fixed, pick a fill pattern
 # ---------------------------------------------------------------------------
 
 def _loop_turns(surface, loop):
-    """每個點的轉角（度，繞表面法線，逆時針為正）。"""
+    """Turning angle at each point (degrees, about the surface normal, counter-clockwise is positive)."""
     m = len(loop)
     return [core.signed_angle(loop[i] - loop[i - 1], loop[(i + 1) % m] - loop[i], surface.normal(loop[i]))
             for i in range(m)]
 
 
 def hole_shape(surface, loop):
-    """洞的形狀：(轉角, 弧長累計, 是否接近圓形)。轉角總和是負的（順時針）時呼叫端要先把點反過來。"""
+    """Shape of a hole: (turning angles, cumulative arc length, whether it is close to a circle). When the turning
+    angles sum to a negative value (clockwise), the caller has to reverse the points first.
+    """
     m = len(loop)
     turns = _loop_turns(surface, loop)
     cum = [0.0]
@@ -587,19 +620,20 @@ def hole_shape(surface, loop):
     nrm.normalize()
     c = sum(loop, Vector()) / m
     area = 0.5 * abs(sum((loop[i] - c).cross(loop[(i + 1) % m] - c).dot(nrm) for i in range(m)))
-    q = 4.0 * math.pi * area / max(perim * perim, 1e-18)  # 圓 = 1
+    q = 4.0 * math.pi * area / max(perim * perim, 1e-18)  # circle = 1
     return turns, cum, (q > 0.72 and max(turns) < 40.0)
 
 
 def _split4(loop, turns, cum):
-    """把封閉的 m 段（偶數）切成段數 [a, b, a, b] 的四條邊：角挑在轉得最多的地方，對邊長度要接近。
+    """Cut a closed loop of m segments (even) into four sides with segment counts [a, b, a, b]: the corners are
+    picked where it turns the most, and opposite sides should be close in length.
 
-    回傳 (起點索引 o, a)。
+    Returns (start index o, a).
     """
     m = len(loop)
     perim = cum[-1]
 
-    def arc(i, j):  # i → j（往前走）的弧長
+    def arc(i, j):  # arc length i → j (going forward)
         return (cum[j] - cum[i]) if j >= i else (perim - cum[i] + cum[j])
 
     half = m // 2
@@ -619,10 +653,12 @@ def _split4(loop, turns, cum):
 
 
 def fill_hole(surface, loop, relax=10):
-    """整圈邊界（m 個點，m 段，頭尾不重複）填 quad；格子內部點沿法線投到表面，貼著曲率。
+    """Fill a whole border loop (m points, m segments, the first point not repeated at the end) with quads; the
+    inner points of the grid are projected onto the surface along the normals, following the curvature.
 
-    圓形的洞：外環 + 內方塊（fill_disk）；其他：一張 a × b 的格子，角放在轉得最多的地方。
-    段數是奇數填不了全 quad：回傳 None。
+    A round hole: outer ring + inner square (fill_disk); otherwise: one a × b grid with the corners placed where
+    the loop turns the most.
+    An odd segment count cannot be filled with quads only: returns None.
     """
     m = len(loop)
     if m < 4 or m % 2:
@@ -650,7 +686,7 @@ def fill_hole(surface, loop, relax=10):
 
 
 # ---------------------------------------------------------------------------
-# 兩圈封閉的邊界接起來（bridge）：段數不同時中間一排用 3 → 1 的轉接
+# Joining two closed border loops (bridge): with different segment counts the middle row uses 3 → 1 transitions
 # ---------------------------------------------------------------------------
 
 def _ring_params(ring):
@@ -659,7 +695,7 @@ def _ring_params(ring):
     for i in range(m):
         cum.append(cum[-1] + (ring[(i + 1) % m] - ring[i]).length)
     total = cum[-1] or 1.0
-    return [c / total for c in cum]  # m + 1 個（最後一個 = 1）
+    return [c / total for c in cum]  # m + 1 values (the last one = 1)
 
 
 def _ring_at(ring, params, s):
@@ -672,7 +708,9 @@ def _ring_at(ring, params, s):
 
 
 def align_ring(ra, rb):
-    """rb（從接線那個點開始）要不要反向，才和 ra 繞同一個方向：回傳調整後的 rb。"""
+    """Whether rb (starting at the point where the connecting line ends) must be reversed to wind the same way as
+    ra: returns the adjusted rb.
+    """
     pa, pb = _ring_params(ra), _ring_params(rb)
     rr = [rb[0]] + rb[:0:-1]
     pr = _ring_params(rr)
@@ -685,7 +723,9 @@ def align_ring(ra, rb):
 
 
 def _band(pm, surface, lo, hi):
-    """lo（M 點）→ hi（m 點）的一排面，兩圈都是封閉的、從接縫（索引 0）開始。M ≠ m 時插 3 → 1 轉接。"""
+    """A row of faces lo (M points) → hi (m points); both loops are closed and start at the seam (index 0). When
+    M ≠ m, 3 → 1 transitions are inserted.
+    """
     M, m = len(lo), len(hi)
     flip = M < m
     if flip:
@@ -717,17 +757,20 @@ def _band(pm, surface, lo, hi):
 
 
 def bridge_rings(surface, ra, rb, guide, relax=10):
-    """兩圈封閉的邊界之間長一段管子。
+    """Grow a piece of tube between two closed border loops.
 
-    ra / rb：兩圈的點（頭尾不重複），都從接線的端點開始、繞同一個方向（先用 align_ring）；
-    guide：接線（ra[0] → rb[0]），已經取樣成要的排數。管子的形狀跟著接線彎。
-    兩圈段數差偶數才填得了全 quad；差奇數回傳 None。
+    ra / rb: the points of the two loops (the first point not repeated at the end), both starting at the end
+    point of the connecting line and winding the same way (use align_ring first);
+    guide: the connecting line (ra[0] → rb[0]), already sampled to the wanted number of rows. The tube bends
+    along with the connecting line.
+    The two loops must differ by an even number of segments to be filled with quads only; with an odd difference
+    it returns None.
     """
     ma, mb = len(ra), len(rb)
     if ma < 3 or mb < 3 or (ma - mb) % 2:
         return None
     if abs(ma - mb) // 2 > min(ma, mb):
-        return None  # 差太多：每個轉接要吃掉 1 段
+        return None  # the difference is too large: every transition uses up 1 segment
     n = max(1, len(guide) - 1)
     pa, pb = _ring_params(ra), _ring_params(rb)
     a0, b0 = guide[0], guide[-1]
@@ -759,7 +802,7 @@ def bridge_rings(surface, ra, rb, guide, relax=10):
 
 
 def rows_patch(rows, closed):
-    """一排一排的點（每排點數相同）連成格子；closed：每排頭尾相接（整圈）。"""
+    """Rows of points (same count in each row) joined into a grid; closed: each row wraps around (a full loop)."""
     pm = PatchMesh()
     idx = [[pm._vid(p) for p in row] for row in rows]
     k = len(rows[0])

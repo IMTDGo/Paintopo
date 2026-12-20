@@ -1,11 +1,14 @@
-"""刀子（點模式、面模式都能用）：右鍵在畫面上點出一條折線，沿著視線把 retopo 網格切開，Enter 才切。
+"""Knife (works in Point mode and Face mode): click a polyline on screen with RMB; it cuts the retopo mesh along
+the view direction, but only when Enter is pressed.
 
-  右鍵點一下         加一個刀子的點（靠近網格頂點時貼在頂點上）
-  右鍵按住拖曳       拉一段直線（按下的地方到放開的地方）
-  Enter              照預覽切下去（只切看得到的面）；Esc 取消
-每一段刀線 = 包含那段線兩端視線的切面（和 Alt 切片一樣），和網格的邊交在哪就在哪裡加點；
-同一個面上前後相鄰的兩個切點之間加一條邊把面切開。刀線停在面中間的那一截不切（不會留下懸空的點）。
-點存世界座標：切到一半轉視角，刀線還是貼在模型上。
+  RMB click    add a knife point (near a mesh vertex it sticks to the vertex)
+  RMB drag     pull a straight segment (from where it was pressed to where it was released)
+  Enter        cut as previewed (only the faces that can be seen); Esc cancels
+Each segment of the knife line = the cutting plane holding the view rays at both ends of that segment (same as the
+Alt slice); a point is added wherever it crosses a mesh edge; two consecutive cut points on the same face get an
+edge between them, which splits the face. The part of the knife line that stops in the middle of a face does not
+cut (no dangling point is left behind).
+Points are stored in world space: turn the view halfway through and the knife line still lies on the model.
 """
 
 import math
@@ -16,17 +19,17 @@ from . import slice_cut
 from .draw import COLOR_KNIFE
 from .mesh_tools import PICK_PX
 
-DRAG_PX = 8.0        # 右鍵按下到放開移動超過這個距離 = 拉一段直線
-VERT_SNAP_PX = 4.0     # 刀線在螢幕上離頂點不到這個距離，
-VERT_SNAP_FRAC = 0.12  # 也不到它最短那條邊的這個比例：刀線直接經過那個頂點
+DRAG_PX = 8.0        # RMB moved further than this between press and release = a straight segment
+VERT_SNAP_PX = 4.0     # the knife line is closer than this to a vertex on screen,
+VERT_SNAP_FRAC = 0.12  # and closer than this fraction of its shortest edge: the line goes straight through the vertex
 
 
 class Knife:
     def __init__(self, ctx):
         self.ctx = ctx
-        self.pts = []        # 刀子的點（世界座標）
-        self.press = None    # 右鍵按著：按下的螢幕位置
-        self.cursor = None   # 游標（預覽最後一段跟著它）
+        self.pts = []        # knife points (world space)
+        self.press = None    # RMB held: screen position of the press
+        self.cursor = None   # cursor (the last previewed segment follows it)
         self._cache = None   # (key, entries, pairs)
 
     @property
@@ -38,10 +41,10 @@ class Knife:
         self.press = None
         self._cache = None
 
-    # ------------------------------------------------------------------ 加點
+    # ------------------------------------------------------------------ Adding points
 
     def _to3d(self, co):
-        """螢幕位置 → 世界座標：貼在網格頂點上 > 打到高模的點 > 和上一個點同深度。"""
+        """Screen position → world space: on a mesh vertex > hit on the high-poly > depth of the previous point."""
         ctx = self.ctx
         rm = ctx.rm
         scr = rm.screen(ctx.view, ctx.surface, ctx.tol)
@@ -64,12 +67,12 @@ class Knife:
         if self.pts:
             s = self.ctx.view.to2d(self.pts[-1])
             if s is not None and (s - co).length < self.ctx.view.px(3.0):
-                return  # 同一個位置再按一次（例如雙擊）不重複加點
+                return  # pressing again at the same position (e.g. a double-click) does not add the point twice
         self.pts.append(self._to3d(co))
         self._cache = None
 
     def on_release(self, co):
-        """右鍵放開：拖得夠遠就在放開的地方再加一個點（一段直線）。"""
+        """RMB released: dragged far enough = one more point at the release position (a straight segment)."""
         if self.press is None:
             return
         if (co - self.press).length >= self.ctx.view.px(DRAG_PX):
@@ -80,13 +83,13 @@ class Knife:
     def on_move(self, co):
         self.cursor = co.copy()
 
-    # ------------------------------------------------------------------ 算切點
+    # ------------------------------------------------------------------ Computing the cut points
 
     def _plan(self):
-        """切點（照刀線的順序）和要連的成對切點。
+        """The cut points (in the order of the knife line) and the pairs of cut points to connect.
 
-        entries：[("v", 頂點, 位置) 或 ("e", 邊, 從 e.verts[0] 算的比例, 位置)]
-        pairs：[(i, j)]，entries[i] 和 entries[j] 在同一個面上（切下去會連一條邊）
+        entries: [("v", vertex, position) or ("e", edge, fraction measured from e.verts[0], position)]
+        pairs: [(i, j)], entries[i] and entries[j] are on the same face (the cut joins them with an edge)
         """
         ctx = self.ctx
         rm, view, surf = ctx.rm, ctx.view, ctx.surface
@@ -94,7 +97,9 @@ class Knife:
         if self._cache is not None and self._cache[0] == key:
             return self._cache[1], self._cache[2]
         entries = []
-        eps = surf.size * 1e-5  # 刀子的點貼在頂點上：那個頂點剛好在切面上（容許來回投影的誤差）
+        # A knife point that sits on a vertex: the vertex lies exactly on the cutting plane (the tolerance covers
+        # the error of projecting back and forth)
+        eps = surf.size * 1e-5
         co = {v: rm.co(v) for v in rm.bm.verts}
         for p, q in zip(self.pts, self.pts[1:]):
             a, b = view.to2d(p), view.to2d(q)
@@ -117,7 +122,7 @@ class Knife:
                     return None
                 return t
 
-            # 被刀線切到的邊（兩端在切面兩側）
+            # Edges cut by the knife line (their two ends are on opposite sides of the cutting plane)
             cross = []
             for e in rm.bm.edges:
                 if not e.link_faces:
@@ -126,8 +131,9 @@ class Knife:
                 if abs(d0) <= eps or abs(d1) <= eps or (d0 > 0) == (d1 > 0):
                     continue
                 cross.append(e)
-            # 頂點：剛好在切面上，或在螢幕上離刀線很近（不到 VERT_SNAP_PX，也不到它最短那條邊的
-            # VERT_SNAP_FRAC）→ 刀線直接經過它，它那幾條邊就不再另外切（不會留下細條或多出來的點）
+            # Vertices: exactly on the cutting plane, or very near the knife line on screen (closer than VERT_SNAP_PX
+            # and closer than VERT_SNAP_FRAC of its shortest edge) → the knife line goes straight through the vertex,
+            # and its edges are not cut separately (no sliver and no extra point is left behind)
             scr = {}
 
             def s2(v):
@@ -168,7 +174,7 @@ class Knife:
             seg.sort(key=lambda x: x[0])
             for _t, it in seg:
                 if entries and it[0] == "v" and entries[-1][0] == "v" and entries[-1][1] is it[1]:
-                    continue  # 刀子的點剛好在頂點上：前後兩段都會切到它
+                    continue  # knife point exactly on a vertex: the segments before and after it both cut it
                 entries.append(it)
 
         def faces(it):
@@ -178,20 +184,20 @@ class Knife:
         for i in range(len(entries) - 1):
             a, b = entries[i], entries[i + 1]
             if a[0] == "v" and b[0] == "v" and rm.bm.edges.get((a[1], b[1])) is not None:
-                continue  # 兩個頂點本來就有邊連著
+                continue  # the two vertices are already joined by an edge
             if faces(a) & faces(b):
                 pairs.append((i, i + 1))
         self._cache = (key, entries, pairs)
         return entries, pairs
 
     def cuts(self):
-        """會切出幾條新邊。"""
+        """How many new edges the cut will make."""
         if len(self.pts) < 2:
             return 0
         return len(self._plan()[1])
 
     def apply(self):
-        """照預覽切下去：回傳新加了幾條邊。"""
+        """Cut as previewed: returns the number of edges added."""
         if len(self.pts) < 2:
             self.clear()
             return 0
@@ -203,7 +209,7 @@ class Knife:
         if not used:
             self.clear()
             return 0
-        # 1. 邊上的切點：同一條邊被切好幾次時，從 verts[0] 那頭依序切
+        # 1. Cut points on edges: an edge that is cut several times is split in order, starting from the verts[0] end
         by_edge = {}
         for i in sorted(used):
             it = entries[i]
@@ -231,7 +237,7 @@ class Knife:
             it = entries[i]
             return it[1] if it[0] == "v" else vert_of.get(i)
 
-        # 2. 成對的切點之間加邊（在它們共用的那個面上切開）
+        # 2. Add an edge between each pair of cut points (splitting the face they share)
         made = 0
         for i, j in pairs:
             a, b = vert(i), vert(j)
@@ -251,7 +257,7 @@ class Knife:
         self.clear()
         return made
 
-    # ------------------------------------------------------------------ 顯示
+    # ------------------------------------------------------------------ Display
 
     def status(self):
         n = self.cuts()
@@ -259,7 +265,7 @@ class Knife:
                 f" | Enter = cut, Esc = cancel")
 
     def draw(self, p):
-        """3D：會切出來的新邊、切點。"""
+        """3D: the new edges the cut will make, and the cut points."""
         if len(self.pts) < 2:
             return
         entries, pairs = self._plan()
@@ -267,7 +273,7 @@ class Knife:
         p.points([entries[i][-1] for i in sorted({k for pr in pairs for k in pr})], COLOR_KNIFE, 7.0)
 
     def draw_2d(self, p):
-        """2D：刀線（點過的實線、最後一段跟著游標的淡線）和刀子的點。"""
+        """2D: knife line (solid between clicked points, faint from the last one to the cursor) and knife points."""
         view = self.ctx.view
         scr = [view.to2d(q) for q in self.pts]
         scr = [s for s in scr if s is not None]

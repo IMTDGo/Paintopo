@@ -1,9 +1,9 @@
-"""點模式和面模式共用的平滑筆刷。
+"""Smooth brush shared by Point mode and Face mode.
 
-- 白色：在網格上按 Shift，內部平滑，邊界不動
-- 黃色：在網格外（沒有預覽的地方）按下 Shift，邊界一起平滑（沿著邊界順，尖角不動）；
-  Shift 按著不放就一直是黃色，放開才解除
-- 筆刷大小存在 ToolContext.brush_px，兩種模式共用
+- White: Shift pressed over the mesh; the interior is smoothed, the border stays put
+- Yellow: Shift pressed off the mesh (where nothing is previewed); the border is smoothed too (it slides along
+  the border, sharp corners stay put); it stays yellow for as long as Shift is held and ends on release
+- The brush size is stored in ToolContext.brush_px and shared by both modes
 """
 
 import math
@@ -12,12 +12,14 @@ from mathutils import Vector
 
 from .draw import COLOR_LOOP
 
-CORNER_DEG = 115.0   # 邊界平滑時，比這個角度還尖的角不動
+CORNER_DEG = 115.0   # when smoothing the border, corners sharper than this angle stay put
 MIN_PX, MAX_PX = 10.0, 400.0
 
 
 def border_movable(rm, v):
-    """邊界平滑時能動的點：剛好接兩條邊界邊（只有一邊有面，或兩邊都沒面的一圈邊），而且不是尖角。"""
+    """A vertex that border smoothing may move: it joins exactly two border edges (edges with a face on one side
+    only, or a loop of edges with no face on either side) and is not a sharp corner.
+    """
     nb = [e.other_vert(v) for e in v.link_edges if len(e.link_faces) <= 1]
     if len(nb) != 2:
         return False
@@ -33,7 +35,9 @@ def resize(ctx, up):
 
 
 def relax_at(ctx, scr, co, border):
-    """在螢幕位置 co 刷一下。scr：按下時的頂點螢幕座標（拖曳中不重算，筆刷範圍才穩定）。"""
+    """One brush dab at screen position co. scr: screen coordinates of the vertices at press time (not recomputed
+    during the drag, which keeps the brush area stable).
+    """
     rm = ctx.rm
     R = ctx.view.px(ctx.brush_px)
     verts, weights = [], []
@@ -54,7 +58,7 @@ def relax_at(ctx, scr, co, border):
 
 
 def draw_ring(p, ctx, center, border):
-    """白圈：邊界不動；黃圈：連邊界一起平滑。"""
+    """White ring: the border stays put; yellow ring: the border is smoothed too."""
     r = ctx.view.px(ctx.brush_px)
     ring = [Vector((center[0] + r * math.cos(a * math.pi / 24), center[1] + r * math.sin(a * math.pi / 24)))
             for a in range(49)]
