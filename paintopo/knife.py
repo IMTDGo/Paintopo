@@ -13,6 +13,7 @@ import math
 import bmesh
 
 from . import slice_cut
+from .draw import COLOR_KNIFE
 from .mesh_tools import PICK_PX
 
 DRAG_PX = 8.0        # 右鍵按下到放開移動超過這個距離 = 拉一段直線
@@ -259,7 +260,6 @@ class Knife:
 
     def draw(self, p):
         """3D：會切出來的新邊、切點。"""
-        from .draw import COLOR_KNIFE
         if len(self.pts) < 2:
             return
         entries, pairs = self._plan()
@@ -268,7 +268,6 @@ class Knife:
 
     def draw_2d(self, p):
         """2D：刀線（點過的實線、最後一段跟著游標的淡線）和刀子的點。"""
-        from .draw import COLOR_KNIFE
         view = self.ctx.view
         scr = [view.to2d(q) for q in self.pts]
         scr = [s for s in scr if s is not None]

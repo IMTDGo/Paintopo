@@ -7,6 +7,8 @@
 
 import bmesh
 
+from .draw import COLOR_DELETE, COLOR_DELETE_LINE
+
 PICK_PX = 14.0
 
 
@@ -171,7 +173,6 @@ class MeshPick:
         return True
 
     def _draw_del(self, p, what, elems, strong):
-        from .draw import COLOR_DELETE, COLOR_DELETE_LINE
         rm = self.rm
         fill = COLOR_DELETE if strong else (COLOR_DELETE[0], COLOR_DELETE[1], COLOR_DELETE[2], COLOR_DELETE[3] * 0.6)
         if what == "face":

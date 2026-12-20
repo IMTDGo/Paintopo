@@ -8,8 +8,11 @@
     不動既有的網格
 """
 
+import blf
 import numpy as np
 from mathutils import Vector
+
+from .draw import COLOR_HOVER, COLOR_LOOP
 
 MIN_POINTS = 3
 
@@ -327,7 +330,6 @@ def gesture_status(ctx, dr, scale):
 
 def gesture_draw(p, dr):
     """3D：黃線 = 要長的那圈面（模型背面那段淡一點）；白點 = 點。"""
-    from .draw import COLOR_HOVER, COLOR_LOOP
     if dr["plan"] is None:
         return
     p.lines(dr.get("back", []), (COLOR_LOOP[0], COLOR_LOOP[1], COLOR_LOOP[2], 0.3), 2.0)
@@ -351,8 +353,6 @@ def _draw_badge(p, ctx, dr):
     pl = dr["plan"]
     if pl is None:
         return
-    from . import draw
-    blf = draw.blf
     sc = ctx.view.scale
     region = ctx.view.region
     num = str(pl.faces)
@@ -376,10 +376,10 @@ def _draw_badge(p, ctx, dr):
     x1, y1 = x0 + w, y0 + h
     p.rect(x0, y0, x1, y1, (0.06, 0.06, 0.06, 0.88))
     p.lines([(x0, y0), (x1, y0), (x1, y0), (x1, y1), (x1, y1), (x0, y1), (x0, y1), (x0, y0)],
-            draw.COLOR_LOOP, 1.5)
+            COLOR_LOOP, 1.5)
     ty = y1 - pad - 20.0 * sc
     blf.size(0, 26.0 * sc)
-    blf.color(0, *draw.COLOR_LOOP)
+    blf.color(0, *COLOR_LOOP)
     blf.position(0, x0 + pad, ty, 0)
     blf.draw(0, num)
     blf.size(0, 12.0 * sc)

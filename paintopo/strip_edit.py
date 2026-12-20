@@ -15,9 +15,8 @@ import bisect
 import heapq
 import math
 
-from mathutils import Vector
-
 from . import core
+from .draw import COLOR_GUIDE, COLOR_HANDLE, COLOR_HOVER, COLOR_NODE
 
 PICK_PX = 16.0
 MAX_ROWS = 400
@@ -374,7 +373,6 @@ class StripEdit:
         return ring
 
     def draw(self, p, hover):
-        from .draw import COLOR_GUIDE, COLOR_HANDLE, COLOR_NODE, COLOR_HOVER
         if len(self.curve) > 1:
             p.lines([x for a, b in zip(self.curve, self.curve[1:]) for x in (a, b)], COLOR_GUIDE, 2.5)
         p.lines([self.p0, self.h0, self.p1, self.h1], COLOR_HANDLE, 1.5)

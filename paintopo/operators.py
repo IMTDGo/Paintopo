@@ -12,6 +12,7 @@ Retopo Mode：
 """
 
 import math
+import traceback
 
 import bpy
 from mathutils import Vector
@@ -457,7 +458,8 @@ class PAINTOPO_OT_draw(bpy.types.Operator):
         if mode == 'FACE':
             self.tool.refresh()  # 其他模式可能改過網格
 
-    def _finish(self, context):
+    def _finish(self, context, undo=True):
+        """收尾：拿掉繪製 handler、釋放 BMesh、清掉狀態列。undo=False：不另外推一個復原點（見 cancel）。"""
         global _running
         if self._done:
             return
@@ -476,10 +478,21 @@ class PAINTOPO_OT_draw(bpy.types.Operator):
                 self.area.tag_redraw()  # 連側邊欄一起重畫，模式按鈕的高亮才會消失
             except ReferenceError:
                 pass
-            context.workspace.status_text_set(None)
+            workspace = getattr(context, "workspace", None)
+            if workspace is not None:
+                workspace.status_text_set(None)
             context.window_manager.paintopo_waiting = False
             redraw_view3d()
-            bpy.ops.ed.undo_push(message="Paintopo")
+            if undo:
+                bpy.ops.ed.undo_push(message="Paintopo")
+
+    def cancel(self, context):
+        """Blender 自己把這個 modal 結束掉時會呼叫（開新檔 / 開別的檔、關掉工具所在的視窗、關 Blender）。
+
+        這時不會再進 modal()，不在這裡收尾的話，繪製 handler 和 BMesh 會留到 Blender 關掉為止。
+        不推復原點：檔案正要被換掉、視窗或 Blender 正要關，這時不適合再呼叫別的 operator。
+        """
+        self._finish(context, undo=False)
 
     def modal(self, context, event):
         if getattr(self, "_done", False):
@@ -695,7 +708,6 @@ def _start_from_field():
                 live._finish(bpy.context)
             bpy.ops.paintopo.draw('INVOKE_DEFAULT', use_field=True)
     except Exception:
-        import traceback
         traceback.print_exc()
     return None
 
@@ -809,7 +821,7 @@ class PAINTOPO_PT_panel(bpy.types.Panel):
         row.operator(PAINTOPO_OT_backface.bl_idname, text="Backface Culling", icon='NORMALS_FACE',
                      depress=backface_on(context))
         if not on:
-            layout.label(text="Select the high-poly (or its _retopo).")
+            layout.label(text="Select the high-poly (or its _retopo)")
 
 
 def _draw_stats(layout, live):
@@ -873,6 +885,8 @@ def register():
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_start_from_field):
+        bpy.app.timers.unregister(_start_from_field)  # 排了還沒跑的「用欄位裡的物件開始」
     live = running_tool()
     if live is not None:
         try:

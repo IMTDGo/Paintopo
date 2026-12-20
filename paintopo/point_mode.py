@@ -36,11 +36,15 @@ import itertools
 import math
 from collections import deque
 
+import blf
 import bmesh
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 from mathutils.geometry import intersect_line_line_2d
+from mathutils.kdtree import KDTree
 
 from . import brush, core, patterns, slice_cut
+from .draw import (COLOR_DELETE_LINE, COLOR_FILL, COLOR_FILL_EDGE, COLOR_GRID, COLOR_HOVER, COLOR_LOOP, COLOR_MOVE,
+                   COLOR_NODE, COLOR_SEL, COLOR_VERT)
 from .knife import Knife
 from .mesh_tools import PICK_PX, MeshPick
 from .mesh_tools import point_seg_2d as _point_seg_2d
@@ -118,7 +122,7 @@ def edge_ring(e, va, vb):
             out.append((ne, na, nb))
             others = [f for f in ne.link_faces if f is not face]
             face = others[0] if others else None
-            edge, a, b = ne, na, nb
+            edge, a = ne, na
         return out, False
 
     faces = list(e.link_faces)
@@ -253,7 +257,6 @@ def border_path(a, b):
 
 def _frame(T, N):
     """切線 T、法線 N 的正交框架（3×3，欄 = T, N×T, N）。"""
-    from mathutils import Matrix
     B = N.cross(T)
     if B.length < 1e-12:
         B = N.orthogonal()
@@ -892,7 +895,6 @@ class PointTool(MeshPick):
         ctx.push_undo()
         moving = set(verts)
         # 吸附的目標：不在移動的點（拖曳中它們在螢幕上的位置不變，先建好 KD 樹）
-        from mathutils.kdtree import KDTree
         scr = self._screen()
         others = [v for v in rm.bm.verts if v not in moving and scr[v.index] is not None]
         kd = KDTree(max(1, len(others)))
@@ -1883,7 +1885,6 @@ class PointTool(MeshPick):
         return HINTS
 
     def _draw_band(self, p, dr):
-        from .draw import COLOR_DELETE_LINE, COLOR_FILL, COLOR_FILL_EDGE, COLOR_GRID, COLOR_HOVER, COLOR_LOOP
         rm = self.rm
         if dr["target"] is not None and dr["patch"] is not None:
             # Precise：接起來的結果（和面模式的預覽一樣是藍色格線）＋要接上的那幾條邊
@@ -1904,7 +1905,6 @@ class PointTool(MeshPick):
             p.lines([rm.co(x) for e in es if e.is_valid for x in e.verts], COLOR_DELETE_LINE, 4.0)
 
     def draw(self, p):
-        from .draw import COLOR_FILL, COLOR_FILL_EDGE, COLOR_GRID, COLOR_LOOP, COLOR_HOVER, COLOR_SEL
         dr = self.drag
         if self.edit is not None:
             self.edit.draw(p, dr["which"] if dr is not None and dr["kind"] == "curve" else self.edit_hover)
@@ -1950,10 +1950,8 @@ class PointTool(MeshPick):
         elif kind == "vert":
             p.points(h["pts"], COLOR_HOVER, 15.0)
         elif kind == "medge":
-            from .draw import COLOR_MOVE
             p.lines(h["pts"], COLOR_MOVE, 4.0)  # 這條邊可以拖
         elif kind == "mface":
-            from .draw import COLOR_MOVE
             pts = h["pts"]
             tris = [x for i in range(1, len(pts) - 1) for x in (pts[0], pts[i], pts[i + 1])]
             p.tris(tris, (1.0, 1.0, 1.0, 0.12))  # 這個面可以拖
@@ -1961,7 +1959,6 @@ class PointTool(MeshPick):
 
     def draw_2d(self, p):
         """頂點畫在 2D（只畫看得到的），筆刷圈。"""
-        from .draw import COLOR_NODE, COLOR_VERT
         scr = self._screen()
         loose, other = [], []
         for v in self.rm.bm.verts:
@@ -1993,22 +1990,21 @@ class PointTool(MeshPick):
 
     def _draw_snap(self, p, v, label=True):
         """拖點吸住別的點：那個點外面一圈黃色，旁邊寫 merge。"""
-        from . import draw
         s = self.ctx.view.to2d(self.rm.co(v))
         if s is None:
             return
         sc = self.ctx.view.scale
         r = 11.0 * sc
         ring = [s + Vector((math.cos(k * math.tau / 24), math.sin(k * math.tau / 24))) * r for k in range(25)]
-        p.lines([x for a, b in zip(ring, ring[1:]) for x in (a, b)], draw.COLOR_LOOP, 2.5)
-        p.points([s], draw.COLOR_LOOP, 9.0)
+        p.lines([x for a, b in zip(ring, ring[1:]) for x in (a, b)], COLOR_LOOP, 2.5)
+        p.points([s], COLOR_LOOP, 9.0)
         if not label:
             return
         try:
-            draw.blf.size(0, 11.0 * sc)
-            draw.blf.color(0, *draw.COLOR_LOOP)
-            draw.blf.position(0, s.x + r + 5.0 * sc, s.y - 4.0 * sc, 0)
-            draw.blf.draw(0, "merge")
+            blf.size(0, 11.0 * sc)
+            blf.color(0, *COLOR_LOOP)
+            blf.position(0, s.x + r + 5.0 * sc, s.y - 4.0 * sc, 0)
+            blf.draw(0, "merge")
         except Exception:
             pass
 
@@ -2020,14 +2016,12 @@ class PointTool(MeshPick):
         rects = self._sel_panel_rects()
         if rects is None:
             return
-        from . import draw
-        blf = draw.blf
         sc = self.ctx.view.scale
         sel = self._sel_edges()
         x0, y0, x1, y1 = rects["count"]
         p.rect(x0, y0, x1, y1, (0.08, 0.08, 0.08, 0.85))
         p.lines([(x0, y0), (x1, y0), (x1, y0), (x1, y1), (x1, y1), (x0, y1), (x0, y1), (x0, y0)],
-                draw.COLOR_SEL, 1.5)
+                COLOR_SEL, 1.5)
         num = str(len(sel))
         loop = self._sel_loop() is not None
         try:
@@ -2038,7 +2032,7 @@ class PointTool(MeshPick):
             lw = blf.dimensions(0, label)[0]
             tx = (x0 + x1) / 2 - (nw + 4.0 * sc + lw) / 2
             blf.size(0, 13.0 * sc)
-            blf.color(0, *draw.COLOR_SEL)
+            blf.color(0, *COLOR_SEL)
             blf.position(0, tx, y0 + 6.0 * sc, 0)
             blf.draw(0, num)
             blf.size(0, 9.0 * sc)
@@ -2050,9 +2044,9 @@ class PointTool(MeshPick):
         for key, text, _desc in SEL_MODES:
             bx0, by0, bx1, by1 = rects[key]
             on = key == self.sel_mode
-            p.rect(bx0, by0, bx1, by1, draw.COLOR_SEL if on else (0.08, 0.08, 0.08, 0.85))
+            p.rect(bx0, by0, bx1, by1, COLOR_SEL if on else (0.08, 0.08, 0.08, 0.85))
             p.lines([(bx0, by0), (bx1, by0), (bx1, by0), (bx1, by1), (bx1, by1), (bx0, by1), (bx0, by1), (bx0, by0)],
-                    draw.COLOR_SEL, 1.5)
+                    COLOR_SEL, 1.5)
             try:
                 blf.size(0, 11.0 * sc)
                 tw = blf.dimensions(0, text)[0]
@@ -2067,9 +2061,6 @@ class PointTool(MeshPick):
         rects = self._choice_rects()
         if rects is None:
             return
-        from . import draw
-        COLOR_FILL_EDGE = draw.COLOR_FILL_EDGE
-        blf = draw.blf
         sc = self.ctx.view.scale
         for key, label in (("free", "Free"), ("precise", "Precise")):
             x0, y0, x1, y1 = rects[key]

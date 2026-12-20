@@ -10,6 +10,8 @@ import math
 
 from mathutils import Vector
 
+from .draw import COLOR_LOOP
+
 CORNER_DEG = 115.0   # 邊界平滑時，比這個角度還尖的角不動
 MIN_PX, MAX_PX = 10.0, 400.0
 
@@ -53,7 +55,6 @@ def relax_at(ctx, scr, co, border):
 
 def draw_ring(p, ctx, center, border):
     """白圈：邊界不動；黃圈：連邊界一起平滑。"""
-    from .draw import COLOR_LOOP
     r = ctx.view.px(ctx.brush_px)
     ring = [Vector((center[0] + r * math.cos(a * math.pi / 24), center[1] + r * math.sin(a * math.pi / 24)))
             for a in range(49)]

@@ -2,6 +2,7 @@
 
 import math
 
+import bpy
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
@@ -11,9 +12,8 @@ from . import core
 def ui_scale():
     """介面縮放倍率：4K / 高 DPI 螢幕上像素門檻要跟著放大。背景模式下是 0，當 1 用。"""
     try:
-        import bpy
         s = bpy.context.preferences.system.ui_scale
-    except Exception:
+    except (AttributeError, ReferenceError):
         s = 0.0
     return s if s > 0.0 else 1.0
 

@@ -29,6 +29,7 @@ from mathutils.kdtree import KDTree
 
 from . import brush, core, patterns, slice_cut
 from .capture import StrokeCapture
+from .draw import COLOR_BAD, COLOR_CURRENT, COLOR_GRID, COLOR_GUIDE, COLOR_HOVER, COLOR_NODE, COLOR_VERT
 from .knife import Knife
 from .mesh_tools import MeshPick
 
@@ -831,7 +832,6 @@ class FaceTool(MeshPick):
         return self._stats
 
     def _refresh(self):
-        ctx = self.ctx
         self._link_mesh()
         regions, graph = self._find_regions()
         if len(self._rs_cache) > 4000:
@@ -1511,7 +1511,6 @@ class FaceTool(MeshPick):
         return False
 
     def draw(self, p):
-        from .draw import COLOR_GRID, COLOR_GUIDE, COLOR_BAD, COLOR_NODE, COLOR_CURRENT, COLOR_HOVER, COLOR_VERT
         grid, bad, bad_tris = [], [], []
         for r in self.regions:
             if r.valid:

@@ -1,7 +1,13 @@
 """高模表面查詢（依賴 mathutils.bvhtree）。"""
 
+import math
+
+import bpy
+import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+
+from . import core
 
 
 class Surface:
@@ -24,8 +30,6 @@ class Surface:
     def tri_arrays(self):
         """高模的頂點（局部座標，float64 (n, 3)）和三角形（int (m, 3)），numpy；第一次用到才建。"""
         if self._tris is None:
-            import bpy
-            import numpy as np
             ob = self.obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
             me = ob.to_mesh()
             try:
@@ -89,8 +93,6 @@ class Surface:
 
     def resample_on(self, pts, spacing):
         """3D 等弧長重取樣，內部點投回表面；頭尾不動。"""
-        import math
-        from . import core
         segments = max(2, math.ceil(core.polyline_length(pts) / max(spacing, 1e-9)))
         out = core.resample(pts, segments)
         for i in range(1, len(out) - 1):

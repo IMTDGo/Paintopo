@@ -14,8 +14,10 @@
 用「先解連續最小平方，挑最接近整數的變數固定，再重解」的貪婪取整。
 """
 
+import bisect
 import math
 
+import numpy as np
 from mathutils import Vector
 
 from . import core
@@ -32,7 +34,6 @@ def _solve_lambda(M, r):
     「SVD did not converge」，而且很慢。對稱矩陣用 eigh，很小的特徵值當成 0。
     真的算不出來就回傳 0（等於直接用理想值），不要讓整個工具停掉。
     """
-    import numpy as np
     if not (np.all(np.isfinite(M)) and np.all(np.isfinite(r))):
         return np.zeros(len(r))
     # numpy 的 LAPACK 錯誤不一定是 LinAlgError（有時是 ValueError / SystemError）：全部接住
@@ -126,7 +127,6 @@ class IntProblem:
 
     def _ls(self, rows, free, values):
         """free 變數的連續最小平方解（其他變數用 values 的值）：{變數: 值}。"""
-        import numpy as np
         col = {k: i for i, k in enumerate(free)}
         A = np.zeros((len(rows), len(free)))
         b = np.zeros(len(rows))
@@ -575,7 +575,6 @@ def _loop_turns(surface, loop):
 
 def hole_shape(surface, loop):
     """洞的形狀：(轉角, 弧長累計, 是否接近圓形)。轉角總和是負的（順時針）時呼叫端要先把點反過來。"""
-    import math
     m = len(loop)
     turns = _loop_turns(surface, loop)
     cum = [0.0]
@@ -597,7 +596,6 @@ def _split4(loop, turns, cum):
 
     回傳 (起點索引 o, a)。
     """
-    import math
     m = len(loop)
     perim = cum[-1]
 
@@ -626,7 +624,6 @@ def fill_hole(surface, loop, relax=10):
     圓形的洞：外環 + 內方塊（fill_disk）；其他：一張 a × b 的格子，角放在轉得最多的地方。
     段數是奇數填不了全 quad：回傳 None。
     """
-    import math
     m = len(loop)
     if m < 4 or m % 2:
         return None
@@ -666,7 +663,6 @@ def _ring_params(ring):
 
 
 def _ring_at(ring, params, s):
-    import bisect
     m = len(ring)
     s = s % 1.0
     j = max(0, min(m - 1, bisect.bisect_right(params, s) - 1))
