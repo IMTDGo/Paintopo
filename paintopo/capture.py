@@ -1,7 +1,8 @@
-"""視角工具與筆畫擷取（三種模式共用）。"""
+"""View helpers and stroke capture (shared by the three modes)."""
 
 import math
 
+import bpy
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
@@ -9,11 +10,12 @@ from . import core
 
 
 def ui_scale():
-    """介面縮放倍率：4K / 高 DPI 螢幕上像素門檻要跟著放大。背景模式下是 0，當 1 用。"""
+    """UI scale factor: on 4K / high-DPI screens the pixel thresholds have to grow with it. In background mode it
+    is 0, which is treated as 1.
+    """
     try:
-        import bpy
         s = bpy.context.preferences.system.ui_scale
-    except Exception:
+    except (AttributeError, ReferenceError):
         s = 0.0
     return s if s > 0.0 else 1.0
 
@@ -39,7 +41,7 @@ class View:
         return surface.ray_cast(o, d)
 
     def eye_forward(self):
-        """(相機位置, 視線方向)；正交視角的相機位置是 None（視線方向處處一樣）。"""
+        """(eye position, view direction); an orthographic view has eye position None (same direction everywhere)."""
         vi = self.rv3d.view_matrix.inverted()
         fwd = -(vi.to_3x3() @ Vector((0.0, 0.0, 1.0)))
         return (vi.translation.copy() if self.rv3d.is_perspective else None), fwd.normalized()
@@ -50,7 +52,7 @@ class View:
                 tuple(round(x, 6) for row in m for x in row))
 
     def visible(self, p, surface, tol):
-        """p 有沒有被高模擋住（tol：容許埋進表面的深度）。"""
+        """Whether p is visible, i.e. not hidden by the high-poly (tol: how deep it may be buried in the surface)."""
         s = self.to2d(p)
         if s is None:
             return False
@@ -65,9 +67,10 @@ class View:
 
 
 class StrokeCapture:
-    """滑鼠拖曳時逐點 raycast；放開後在螢幕空間重取樣、平滑，再 raycast 一次。
+    """Ray-cast each point as the mouse drags; on release resample and smooth in screen space, then ray-cast again.
 
-    在 3D 裡平滑的話，經過凹陷 / 遮擋邊界時深度會跳，平滑後的點懸空，投影回去會折出尖刺。
+    Smoothing in 3D instead goes wrong: where the stroke crosses a hollow or an occlusion edge the depth jumps,
+    the smoothed points float in the air, and projecting them back folds the line into spikes.
     """
 
     MIN_SAMPLE_PX = 3.0
@@ -91,10 +94,12 @@ class StrokeCapture:
         return len(self.pts) >= 2 and core.polyline_length(self.pts2d) > self.view.px(6.0)
 
     def polyline(self, start=None, end=None, reach=60.0):
-        """回傳貼在表面上的 3D 折線；start / end 指定頭尾的確切位置（吸附到的節點）。
+        """Return the 3D polyline lying on the surface; start / end give the exact positions of its two ends (the
+        nodes that were snapped to).
 
-        吸附時，頭尾 reach 像素內離吸附點最近的地方之外那一截（畫過頭的線頭）會被裁掉，
-        不然接到節點時會先衝過去再折回來，形成一個小鉤子。
+        When snapping, the part of the stroke beyond the point closest to the snap target, searched within
+        reach pixels of that end (the overshoot), is trimmed off; otherwise the line would shoot past the node
+        and fold back to it, leaving a small hook.
         """
         view = self.view
         pts2d = list(self.pts2d)

@@ -1,31 +1,33 @@
-"""點模式裡從邊線拉出來的一條面：放開滑鼠後變成一段可以編輯的三次 Bezier 曲線。
+"""The strip pulled out of a border edge in Point mode: once the mouse is released it becomes an editable cubic
+Bezier curve.
 
-- 起點錨點 = 起始邊旁既有面的中心
-- 終點錨點：
-  - 沒接到別的邊（end=False）：最後一個面的中心；拖它時這條面跟著變長變短
-  - 接到別的邊（end=True）：那條邊旁既有面的中心；最後一排就是那條邊
-- 面沿曲線排：第 0 排是起始邊，之後每排間距約 step；拉長曲線會自動多長幾排，縮短就少幾排。
-  兩端都接上時，中間的排數依曲線長度 / step，寬度從起始邊漸變到終點邊
-- 拖起點（或接上的終點）：那條邊跟著游標走，周圍的既有網格用軟選取（smoothstep 衰減，
-  半徑約 SOFT_R 個寬度）一起帶過去，接縫才不會突然折一下
-- 點空白處、Enter、切換模式或離開工具就定案，曲線消失，不能再回來編輯
+- Start anchor = the center of the existing face next to the start edge
+- End anchor:
+  - not joined to another edge (end=False): the center of the last face; dragging it makes the strip longer or shorter
+  - joined to another edge (end=True): the center of the existing face next to that edge; the last row is that edge
+- The faces are laid out along the curve: row 0 is the start edge, each later row about step apart; a longer
+  curve grows more rows by itself, a shorter one loses rows. With both ends joined, the number of rows in between
+  follows curve length / step, and the width blends from the start edge to the end edge
+- Dragging the start (or a joined end): that edge follows the cursor, and the existing mesh around it is carried
+  along by a soft selection (smoothstep falloff, radius about SOFT_R widths), so the seam does not suddenly kink
+- Clicking empty space, Enter, switching mode or leaving the tool commits it: the curve disappears and cannot be
+  edited again
 """
 
 import bisect
 import heapq
 import math
 
-from mathutils import Vector
-
 from . import core
+from .draw import COLOR_GUIDE, COLOR_HANDLE, COLOR_HOVER, COLOR_NODE
 
 PICK_PX = 16.0
 MAX_ROWS = 400
-SOFT_R = 1.6   # 軟選取半徑 = 這個倍數 × 那條邊的長度
+SOFT_R = 1.6   # soft selection radius = this factor × the length of that edge
 
 
 def _closest_arc(pts, cum, p):
-    """折線上離 p 最近的點的弧長位置。"""
+    """Arc-length position of the point on the polyline closest to p."""
     best, bs = None, 0.0
     for j in range(len(pts) - 1):
         a, b = pts[j], pts[j + 1]
@@ -39,7 +41,7 @@ def _closest_arc(pts, cum, p):
 
 
 def _falloff(t):
-    """軟選取衰減：t=0 → 1，t=1 → 0（smoothstep）。"""
+    """Soft selection falloff: t=0 → 1, t=1 → 0 (smoothstep)."""
     t = max(0.0, min(1.0, t))
     return 1.0 - t * t * (3.0 - 2.0 * t)
 
@@ -47,21 +49,22 @@ def _falloff(t):
 class StripEdit:
     def __init__(self, ctx, rows, p0, h0, h1, p1, step, end=False):
         self.ctx = ctx
-        self.rows = rows  # [(a 側, b 側) BMVert]，rows[0] 是起始邊；end=True 時 rows[-1] 是接上的邊
+        self.rows = rows  # [(a side, b side) BMVert], rows[0] = start edge; with end=True rows[-1] = the joined edge
         self.p0, self.h0, self.h1, self.p1 = p0, h0, h1, p1
         self.step = step
         self.end = end
         a, b = rows[0]
         self.width = (ctx.rm.co(a) - ctx.rm.co(b)).length
         self.curve = []
-        self.soft = None  # 拖起點 / 終點時：{"kind", "anchor", "handle", "verts": [(v, 原位置, 權重)]}
+        self.soft = None  # start / end drag: {"kind", "anchor", "handle", "verts": [(v, original position, weight)]}
 
     @classmethod
     def from_rows(cls, ctx, rows, origin, end_origin=None):
-        """拖曳長完的一條面 → 擬合成一段曲線。
+        """A strip that has just been grown by dragging → fitted to one curve.
 
-        起點 origin（起始邊旁既有面的中心）；end_origin 不是 None 時 rows[-1] 是接上的邊，
-        終點 = end_origin（那條邊旁既有面的中心），否則終點 = 最後一個面的中心。
+        Start = origin (center of the existing face next to the start edge); when end_origin is not None,
+        rows[-1] is the joined edge and the end = end_origin (center of the existing face next to that edge),
+        otherwise the end = center of the last face.
         """
         rm = ctx.rm
         mids = [(rm.co(a) + rm.co(b)) / 2 for a, b in rows]
@@ -69,14 +72,14 @@ class StripEdit:
         gaps = [(mids[k + 1] - mids[k]).length for k in range(len(mids) - 1)]
         if end_origin is not None:
             path += [mids[-1], end_origin.copy()]
-            gaps = gaps[:-1]  # 最後一格是接過去的橋，長度不準
+            gaps = gaps[:-1]  # the last cell is the bridge over to the joined edge, its length is unreliable
         seg = core.fit_bezier(path, tolerance=float("inf"), max_depth=0)[0]
         a, b = rows[0]
         width = (rm.co(a) - rm.co(b)).length
         step = sum(gaps) / len(gaps) if gaps else width
         return cls(ctx, rows, seg[0], seg[1], seg[2], seg[3], max(step, width * 0.1), end=end_origin is not None)
 
-    # ------------------------------------------------------------------ 復原
+    # ------------------------------------------------------------------ Undo
 
     def state(self):
         return ([(a.index, b.index) for a, b in self.rows],
@@ -95,7 +98,7 @@ class StripEdit:
         ed.curve = ed._sample()
         return ed
 
-    # ------------------------------------------------------------------ 曲線
+    # ------------------------------------------------------------------ Curve
 
     def _sample(self):
         surf = self.ctx.surface
@@ -108,7 +111,7 @@ class StripEdit:
 
     @staticmethod
     def _at(pts, cum, s):
-        """弧長 s 的位置與切線；超出曲線尾端時沿尾端切線外插。"""
+        """Position and tangent at arc length s; past the end of the curve, extrapolate along the end tangent."""
         total = cum[-1]
         if s >= total:
             t = (pts[-1] - pts[-2]).normalized()
@@ -123,7 +126,7 @@ class StripEdit:
         return pts[j].lerp(pts[j + 1], u), (pts[hi] - pts[lo]).normalized()
 
     def regen(self):
-        """依曲線重排這條面：排數跟著長度變，位置全部重算。"""
+        """Lay the strip out again along the curve: the row count follows the length, every position is recomputed."""
         if self.end:
             return self._regen_bridge()
         ctx = self.ctx
@@ -193,10 +196,13 @@ class StripEdit:
         return C, side
 
     def _regen_bridge(self):
-        """兩端都接在既有的邊上：中間的排沿曲線平均分配，兩端的邊不動。
+        """Both ends are joined to existing edges: the rows in between are spread evenly along the curve, the edges at
+        the two ends stay put.
 
-        每一排先照曲線的框架排（中心在曲線上、橫向垂直於切線，寬度從起始邊漸變到終點邊），
-        兩端實際的邊和框架的差（邊沒有垂直於曲線、中點不在曲線上）沿路線性分攤到中間的排。
+        Each row is first placed by the frame of the curve (centered on the curve, lying across it perpendicular
+        to the tangent, width blending from the start edge to the end edge); the difference between the real end
+        edges and that frame (an edge not perpendicular to the curve, its midpoint not on the curve) is then
+        spread linearly over the rows in between.
         """
         ctx = self.ctx
         rm, surf = ctx.rm, ctx.surface
@@ -231,7 +237,7 @@ class StripEdit:
             targets.append((ha[0] if ha is not None else pa, hb[0] if hb is not None else pb))
 
         if len(rows) - 2 != n - 1:
-            # 排數變了：中間的排整個重建（刪點會連同它們的面一起刪掉）
+            # The row count changed: rebuild all the rows in between (removing the vertices removes their faces too)
             for r in rows[1:-1]:
                 for v in r:
                     if v.is_valid:
@@ -240,7 +246,7 @@ class StripEdit:
             ae, be = rows[-1]
             for f in list(a0.link_faces):
                 if set(f.verts) == {a0, b0, ae, be}:
-                    rm.bm.faces.remove(f)  # 原本只有一格（兩條邊直接接）
+                    rm.bm.faces.remove(f)  # there was only one cell before (the two edges joined directly)
             mid = [(rm.new_vert(pa), rm.new_vert(pb)) for pa, pb in targets]
             chain = [rows[0]] + mid + [rows[-1]]
             for (pa, pb), (va, vb) in zip(chain, chain[1:]):
@@ -255,13 +261,15 @@ class StripEdit:
     def faces(self):
         return len(self.rows) - 1
 
-    # ------------------------------------------------------------------ 拖曳
+    # ------------------------------------------------------------------ Dragging
 
     def handles(self):
         return [("p0", self.p0), ("h0", self.h0), ("h1", self.h1), ("p1", self.p1)]
 
     def _soft_kind(self, kind):
-        """拖這個點時要不要帶動既有網格：起點一定要；終點只有接上別的邊時才要。"""
+        """Whether dragging this point carries the existing mesh along: the start always does; the end only when it
+        is joined to another edge.
+        """
         return kind == "p0" or (kind == "p1" and self.end)
 
     def soft_radius(self, kind):
@@ -270,7 +278,9 @@ class StripEdit:
         return SOFT_R * (rm.co(a) - rm.co(b)).length
 
     def begin_drag(self, kind):
-        """按下錨點：起點 / 接上的終點 → 記下軟選取的範圍（從那條邊沿著網格的邊走，SOFT_R 個寬度內）。"""
+        """An anchor was pressed: the start / a joined end → record the soft selection range (walking along mesh edges
+        from that edge, within SOFT_R widths).
+        """
         self.soft = None
         if not self._soft_kind(kind):
             return
@@ -279,7 +289,7 @@ class StripEdit:
         other = self.rows[-1] if kind == "p0" else self.rows[0]
         skip = {v for r in self.rows[1:-1] for v in r}
         if self.end or kind == "p1":
-            skip |= set(other)  # 另一端的邊不跟著動
+            skip |= set(other)  # the edge at the other end does not move along
         skip -= set(edge)
         R = self.soft_radius(kind)
         dist = {v: 0.0 for v in edge}
@@ -353,10 +363,10 @@ class StripEdit:
         self.step = max(self.width * 0.1, self.step * f)
         self.regen()
 
-    # ------------------------------------------------------------------ 顯示
+    # ------------------------------------------------------------------ Display
 
     def soft_ring(self, kind):
-        """軟選取範圍的圈（畫在那條邊的中點，沿表面）。"""
+        """Ring that shows the soft selection range (drawn at the midpoint of that edge, along the surface)."""
         if not self._soft_kind(kind):
             return []
         rm, surf = self.ctx.rm, self.ctx.surface
@@ -374,7 +384,6 @@ class StripEdit:
         return ring
 
     def draw(self, p, hover):
-        from .draw import COLOR_GUIDE, COLOR_HANDLE, COLOR_NODE, COLOR_HOVER
         if len(self.curve) > 1:
             p.lines([x for a, b in zip(self.curve, self.curve[1:]) for x in (a, b)], COLOR_GUIDE, 2.5)
         p.lines([self.p0, self.h0, self.p1, self.h1], COLOR_HANDLE, 1.5)

@@ -1,13 +1,18 @@
-"""按鍵設定：Retopo Mode 裡每個動作用哪個鍵（偏好設定裡可以改），以及把使用者的按鍵翻成工具認得的事件。
+"""Key settings: which key each action in Retopo Mode uses (changeable in the preferences), and translating the
+user's keys into the events the tool knows.
 
-每個動作有「原本的按法」（工具程式裡寫死的那個，例如切片 = Alt+左鍵），和使用者設定的按法。
-operator 收到事件先交給 Translator：
-  - 指令（離開、切模式、確認、復原、取消、背面剔除）：回傳要做哪個指令
-  - 工具手勢（滑鼠按鍵）：把使用者的按法翻成原本的按法交給工具；按住期間的移動、放開也跟著翻
-  - 滾輪：只換修飾鍵
-  - 只按著修飾鍵（Shift / Ctrl 的預覽）：按法換了修飾鍵的，預覽也跟著換
-沒改過的動作，事件原封不動交給工具。
-Drag：要按住拖曳才觸發（沒移動就放開不算），同一個鍵可以分成「點一下」和「拖曳」兩種用途。
+Every action has its "original binding" (the one hard-coded in the tool code, e.g. slice = Alt+LMB) and the binding
+the user set.
+The operator hands every event it receives to the Translator first:
+  - Commands (leave, switch mode, confirm, undo, cancel, backface culling): it returns which command to run
+  - Tool gestures (mouse buttons): the user's binding is translated into the original binding and handed to the
+    tool; the moves and the release while it is held are translated too
+  - Wheel: only the modifier keys are swapped
+  - Modifier keys held alone (the Shift / Ctrl previews): where a binding changed its modifier keys, the preview
+    changes with it
+For actions that were not changed, the events are handed to the tool untouched.
+Drag: fires only on hold and drag (released without moving does not count), so one key can serve two purposes,
+"click" and "drag".
 """
 
 import time
@@ -17,11 +22,11 @@ import bpy
 
 
 class Binding(NamedTuple):
-    type: str            # Blender 的事件種類（LEFTMOUSE、TAB、A…）；滾輪是 WHEEL（上下都算）
+    type: str            # Blender event type (LEFTMOUSE, TAB, A...); the wheel is WHEEL (up and down both count)
     ctrl: bool = False
     shift: bool = False
     alt: bool = False
-    drag: bool = False   # 要按住拖曳才觸發
+    drag: bool = False   # fires only on hold and drag
 
     @property
     def mods(self):
@@ -34,15 +39,15 @@ class Binding(NamedTuple):
 
 class Action(NamedTuple):
     id: str
-    kind: str      # 'cmd' 指令 / 'tool' 工具手勢 / 'wheel' 滾輪
-    scope: str     # 'ALL' 兩種模式 / 'POINT' / 'FACE'
+    kind: str      # 'cmd' command / 'tool' tool gesture / 'wheel' wheel
+    scope: str     # 'ALL' both modes / 'POINT' / 'FACE'
     default: Binding
     label: str
 
 
 B = Binding
 ACTIONS = (
-    # ---- 一般
+    # ---- General
     Action("exit", 'cmd', 'ALL', B('TAB'), "Leave Retopo Mode"),
     Action("mode_point", 'cmd', 'ALL', B('ONE'), "Point mode"),
     Action("mode_face", 'cmd', 'ALL', B('TWO'), "Face mode"),
@@ -51,7 +56,7 @@ ACTIONS = (
     Action("undo2", 'cmd', 'ALL', B('BACK_SPACE'), "Undo (second key)"),
     Action("cancel", 'cmd', 'ALL', B('ESC'), "Cancel: the knife, the selection, or the drag in progress"),
     Action("backface", 'cmd', 'ALL', B('B'), "Backface culling on / off (hide faces seen from behind)"),
-    # ---- 兩種模式都有
+    # ---- Both modes
     Action("slice", 'tool', 'ALL', B('LEFTMOUSE', alt=True, drag=True), "Slice: a ring of quads round the model"),
     Action("knife", 'tool', 'ALL', B('RIGHTMOUSE'),
            "Knife point (Face mode: on a guide = delete that guide)"),
@@ -60,13 +65,13 @@ ACTIONS = (
     Action("wheel_shift", 'wheel', 'ALL', B('WHEEL', shift=True), "Brush size"),
     Action("wheel_ctrl", 'wheel', 'ALL', B('WHEEL', ctrl=True),
            "Point: brush size (strip density while editing a strip) / Face: density"),
-    # ---- 點模式
+    # ---- Point mode
     Action("p_main", 'tool', 'POINT', B('LEFTMOUSE'),
            "Add a point / clear the edge selection; drag a point, edge or face = move it"),
     Action("p_shift", 'tool', 'POINT', B('LEFTMOUSE', shift=True),
            "Fill quad, grow a strip, select border edges, smooth"),
     Action("p_ctrl", 'tool', 'POINT', B('LEFTMOUSE', ctrl=True), "Insert an edge loop"),
-    # ---- 面模式
+    # ---- Face mode
     Action("f_main", 'tool', 'FACE', B('LEFTMOUSE'),
            "Draw a guide; click a guide = add a node; click a hole = fill it"),
     Action("f_ctrl", 'tool', 'FACE', B('LEFTMOUSE', ctrl=True, drag=True), "Move a yellow node"),
@@ -74,15 +79,15 @@ ACTIONS = (
     Action("f_delnode", 'tool', 'FACE', B('RIGHTMOUSE', ctrl=True), "Delete a node"),
 )
 ACTION = {a.id: a for a in ACTIONS}
-SECTIONS = (  # 偏好設定裡的分組：(標題, 圖示, scope)
+SECTIONS = (  # groups in the preferences: (title, icon, scope)
     ("General", 'PREFERENCES', ('exit', 'mode_point', 'mode_face', 'confirm', 'undo', 'undo2', 'cancel', 'backface')),
     ("Both modes", 'MOD_REMESH', ('slice', 'knife', 'mark', 'wheel_shift', 'wheel_ctrl')),
     ("Point mode", 'VERTEXSEL', ('p_main', 'p_shift', 'p_ctrl')),
     ("Face mode", 'FACESEL', ('f_main', 'f_ctrl', 'f_shift', 'f_delnode')),
 )
-ALIASES = {"confirm": (('NUMPAD_ENTER', False, False, False),)}  # 預設鍵沒改時一起有效的別名
-REPEAT = {"undo", "undo2"}   # 按住會連發的指令
-ANYWHERE = {"undo", "undo2"}  # 滑鼠在別的編輯器也有效（不讓 Blender 自己復原，蓋掉工具手上的網格）
+ALIASES = {"confirm": (('NUMPAD_ENTER', False, False, False),)}  # aliases that also work while the default key is kept
+REPEAT = {"undo", "undo2"}   # commands that repeat while the key is held
+ANYWHERE = {"undo", "undo2"}  # also with the mouse in another editor (or Blender's own undo overwrites the tool's mesh)
 
 MOVE = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}
 MOD_KEYS = {'LEFT_SHIFT': 1, 'RIGHT_SHIFT': 1, 'LEFT_CTRL': 0, 'RIGHT_CTRL': 0, 'LEFT_ALT': 2, 'RIGHT_ALT': 2}
@@ -93,14 +98,14 @@ IGNORE = MOVE | {'TIMER', 'TIMER0', 'TIMER1', 'TIMER2', 'TIMER_JOBS', 'TIMER_AUT
                  'ACTIONZONE_FULLSCREEN', 'XR_ACTION', 'TRACKPADPAN', 'TRACKPADZOOM', 'MOUSEROTATE',
                  'MOUSESMARTZOOM', 'PEN', 'ERASER'}
 
-# ---------------------------------------------------------------- 存在哪裡
+# ---------------------------------------------------------------- Where it is stored
 
-_test_overrides = {}  # 沒有偏好設定時（從原始碼註冊、背景測試）用這裡
-_version = [0]        # 按鍵改了就加一，Translator 看到就重建
+_test_overrides = {}  # used when there are no preferences (registered from source, background tests)
+_version = [0]        # incremented whenever a key changes; the Translator rebuilds when it sees that
 _hud_offset = [0.0, 0.0]
 _hud_scale = [1.0]
 HUD_SCALE_MIN, HUD_SCALE_MAX = 0.5, 2.0
-capturing = None      # 偏好設定裡正在等使用者按鍵的動作
+capturing = None      # the action for which the preferences are waiting for the user to press a key
 
 
 def _prefs():
@@ -120,7 +125,7 @@ def bump():
 
 
 def bindings():
-    """目前每個動作的按法：{id: Binding}（沒改過的用預設）。"""
+    """The current binding of every action: {id: Binding} (the default where it was not changed)."""
     out = {a.id: a.default for a in ACTIONS}
     p = _prefs()
     if p is not None:
@@ -136,7 +141,7 @@ def binding(aid):
 
 
 def set_binding(aid, b):
-    """改一個動作的按法；和預設一樣就拿掉自訂（回到預設）。"""
+    """Change the binding of one action; if it equals the default, the custom one is removed (back to the default)."""
     a = ACTION[aid]
     p = _prefs()
     if p is None:
@@ -179,7 +184,7 @@ def set_hud_offset(x, y):
 
 
 def hud_scale():
-    """提示介面的大小（1 = 預設）。"""
+    """Size of the hint panel (1 = default)."""
     p = _prefs()
     if p is not None and hasattr(p, "hud_scale"):
         return float(p.hud_scale)
@@ -196,7 +201,7 @@ def set_hud_scale(v):
 
 
 def conflicts(binds=None):
-    """同一個模式裡按法一樣（含 Drag）的動作：{id: [跟它衝突的 id]}。"""
+    """Actions with the same binding (Drag included) in the same mode: {id: [ids it conflicts with]}."""
     binds = binds or bindings()
     out = {}
     for i, a in enumerate(ACTIONS):
@@ -209,7 +214,7 @@ def conflicts(binds=None):
     return out
 
 
-# ---------------------------------------------------------------- 顯示用的名字
+# ---------------------------------------------------------------- Display names
 
 _NAMES = {
     'LEFTMOUSE': "LMB", 'RIGHTMOUSE': "RMB", 'MIDDLEMOUSE': "MMB", 'BUTTON4MOUSE': "Mouse 4",
@@ -237,15 +242,17 @@ def type_name(t):
 
 
 def combo_text(b):
-    """「Ctrl Shift A」這種寫法（偏好設定的按鈕上）。"""
+    """The "Ctrl Shift A" notation (on the buttons in the preferences)."""
     parts = [n for on, n in zip(b.mods, ("Ctrl", "Shift", "Alt")) if on]
     return " ".join(parts + [type_name(b.type)])
 
 
 def tokens(b, qual=None):
-    """提示介面要畫的圖示：[('key', 字) / ('mouse', 'L'|'R'|'M'|'4'…, 手勢) / ('wheel',) / ('drag',) / ('x2',) / ('hold',)]。
+    """Icons the hint panel draws: [('key', text) / ('mouse', 'L'|'R'|'M'|'4'..., gesture) / ('wheel',) / ('drag',) /
+    ('x2',) / ('hold',)].
 
-    qual：'click' / 'drag' / 'double' / 'hold'（只按著修飾鍵）/ None。綁定設了 Drag 時一律畫成拖曳。
+    qual: 'click' / 'drag' / 'double' / 'hold' (only the modifier keys held) / None. A binding with Drag set is
+    always drawn as a drag.
     """
     out = [('key', n) for on, n in zip(b.mods, ("Ctrl", "Shift", "Alt")) if on]
     if qual == 'hold':
@@ -270,7 +277,7 @@ def tokens(b, qual=None):
 
 
 def spec_tokens(spec, binds=None):
-    """提示列的 spec → 圖示。spec：('act', id, 手勢) / ('btn', 字) / ('txt', 字)。"""
+    """Spec of a hint row → icons. spec: ('act', id, gesture) / ('btn', text) / ('txt', text)."""
     kind = spec[0]
     if kind == 'act':
         b = (binds or bindings())[spec[1]]
@@ -281,7 +288,7 @@ def spec_tokens(spec, binds=None):
 
 
 def spec_text(spec, binds=None):
-    """提示列的 spec → 純文字（狀態列用）。"""
+    """Spec of a hint row → plain text (for the status bar)."""
     if spec[0] != 'act':
         return spec[1]
     b = (binds or bindings())[spec[1]]
@@ -297,10 +304,10 @@ def spec_text(spec, binds=None):
     return text
 
 
-# ---------------------------------------------------------------- 翻譯事件
+# ---------------------------------------------------------------- Translating events
 
 class Ev:
-    """工具看到的事件（翻過的或原本的）：和 Blender 的 Event 一樣的欄位。"""
+    """The event as the tool sees it (translated or original): the same fields as Blender's Event."""
     __slots__ = ("type", "value", "ctrl", "shift", "alt", "mouse_x", "mouse_y", "double", "is_repeat")
 
     def __init__(self, type, value, ctrl=False, shift=False, alt=False, mouse_x=0, mouse_y=0,
@@ -312,7 +319,7 @@ class Ev:
 
     @classmethod
     def of(cls, e):
-        """Blender 的事件 → Ev；DOUBLE_CLICK 變成帶 double 的 PRESS。"""
+        """Blender event → Ev; DOUBLE_CLICK becomes a PRESS with double set."""
         v = e.value
         double = bool(getattr(e, "double", False))
         if v == 'DOUBLE_CLICK':
@@ -334,7 +341,7 @@ class Ev:
 
 
 def raw_mods(e):
-    """事件當下按著的修飾鍵（修飾鍵本身的按下 / 放開也算進去）。"""
+    """Modifier keys held at the moment of the event (the press / release of a modifier key itself is counted in)."""
     m = [bool(e.ctrl), bool(e.shift), bool(e.alt)]
     i = MOD_KEYS.get(e.type)
     if i is not None and e.value in ('PRESS', 'RELEASE'):
@@ -343,7 +350,7 @@ def raw_mods(e):
 
 
 class _Table:
-    """一個模式的按鍵表。"""
+    """The key table of one mode."""
 
     def __init__(self, mode, binds):
         self.binds = binds
@@ -353,19 +360,20 @@ class _Table:
         for a in acts:
             b = binds[a.id]
             slot = self.press.setdefault(b.combo, {})
-            slot.setdefault('drag' if b.drag else 'click', a)  # 衝突時先定義的贏（偏好設定裡會標紅）
+            slot.setdefault('drag' if b.drag else 'click', a)  # conflict: first defined wins (red in the preferences)
         for aid, combos in ALIASES.items():
             a = ACTION[aid]
             if a in acts and binds[aid] == a.default:
                 for c in combos:
                     self.press.setdefault(c, {}).setdefault('click', a)
-        # 原本的按法已經沒有任何動作用了（被改走）：滑鼠的放行給 Blender，鍵盤的吃掉
+        # Original bindings that no action uses any more (they were rebound): mouse ones pass through to Blender,
+        # keyboard ones are swallowed
         self.freed = {}
         for a in acts:
             c = a.default.combo
             if c not in self.press:
                 self.freed[c] = a
-        # 只按著修飾鍵時的預覽：使用者的修飾鍵 → 原本的修飾鍵（左鍵的工具手勢）
+        # Preview with only modifier keys held: the user's modifier keys → the original ones (the LMB tool gestures)
         self.hover = {}
         canon_lmb = set()
         for a in acts:
@@ -402,14 +410,15 @@ class _Held:
 
 
 class Translator:
-    """使用者的按鍵 → [(種類, 內容)]：('event', Ev) 交給工具、('cmd', id) 執行指令、
-    ('pass',) 放行給 Blender、('swallow',) 吃掉。"""
+    """The user's keys → [(kind, content)]: ('event', Ev) goes to the tool, ('cmd', id) runs a command,
+    ('pass',) passes through to Blender, ('swallow',) swallows it.
+    """
 
     def __init__(self):
         self._ver = None
         self._tables = {}
         self.held = None
-        self.cur_mods = (False, False, False)  # 上一次交給工具的修飾鍵（預覽用）
+        self.cur_mods = (False, False, False)  # the modifier keys last handed to the tool (for the previews)
         self.threshold_px = 3.0
 
     def table(self, mode):
@@ -437,11 +446,12 @@ class Translator:
             out = self._feed_held(e, tb, busy)
             if out is not None:
                 return out
-            self.held = None  # 放開的事件掉了（例如在別的視窗放開）：當成新的一下
+            self.held = None  # the release was lost (e.g. released in another window): treat it as a new press
         t, v = e.type, e.value
         pointer = t in BUTTONS or t in MOVE or t in WHEELS or t.startswith('WHEEL') or t.startswith('TRACKPAD')
         if busy:
-            # 工具在拖（例如從面板按鈕開始的）：不開始新的動作，取消鍵照樣翻成 Esc
+            # The tool is dragging (e.g. a drag started from a panel button): no new action is started, and the
+            # cancel key is still translated to Esc
             if v == 'PRESS' and (t, e.ctrl, e.shift, e.alt) == tb.cancel:
                 return [('event', e.but(type='ESC', ctrl=False, shift=False, alt=False))]
             return [('event', e.with_mods(tb.hover_mods(raw_mods(e))))]
@@ -455,7 +465,7 @@ class Translator:
                     if not (in_area or a.id in ANYWHERE):
                         return [('pass',)]
                     if e.is_repeat and a.id not in REPEAT:
-                        return [('swallow',)]  # 按住不放的連發：只有復原會連發
+                        return [('swallow',)]  # key repeat while held: only undo repeats
                 elif not inside:
                     return [('pass',)]
                 if a.kind == 'wheel':
@@ -470,7 +480,7 @@ class Translator:
                     return [('pass',)]
                 if t in BUTTONS or t in WHEELS:
                     if e.alt or t == 'MIDDLEMOUSE' or t in WHEELS:
-                        return [('pass',)]  # 視角操作交還給 Blender
+                        return [('pass',)]  # view navigation is handed back to Blender
                 return [('swallow',)]
             if not in_area or (pointer and not inside):
                 return [('pass',)]
@@ -479,9 +489,9 @@ class Translator:
                     return [('pass',)]
                 return [('event', e)]
             if t in {'Z', 'Y'} and e.ctrl:
-                return [('swallow',)]  # 工具執行中不讓 Blender 自己復原 / 重做
+                return [('swallow',)]  # no Blender undo / redo of its own while the tool is running
             return [('event', e)]
-        # 移動、修飾鍵、放開
+        # Moves, modifier keys, releases
         if not in_area or ((pointer or t in MOD_KEYS) and not inside):
             return [('pass',)]
         m = raw_mods(e)
@@ -489,7 +499,7 @@ class Translator:
         if t in MOD_KEYS:
             prev, self.cur_mods = self.cur_mods, c
             if c == m and prev == raw_mods_before(e):
-                return [('event', e)]  # 照原樣
+                return [('event', e)]  # as it is
             out = []
             for i, (name, side) in enumerate((('LEFT_CTRL', 0), ('LEFT_SHIFT', 1))):
                 if prev[side] != c[side]:
@@ -501,7 +511,7 @@ class Translator:
 
     def _fire(self, a, e, tb):
         if a.kind == 'cmd':
-            self.held = None  # 指令按下就做；放開、連發照一般的事件走
+            self.held = None  # a command runs on press; its release and repeats are handled like ordinary events
             return [('cmd', a.id)]
         c = a.default
         h = self.held = _Held(e.type, 'tool', a)
@@ -511,7 +521,7 @@ class Translator:
         return [('event', e.but(type=c.type, ctrl=c.ctrl, shift=c.shift, alt=c.alt))]
 
     def _feed_held(self, e, tb, busy):
-        """按住某個鍵期間的事件。回傳 None = 這個按住已經失效，當成新的事件重新處理。"""
+        """Events while a key is held. Returns None = the hold has expired: handle the event again as a new one."""
         h = self.held
         t, v = e.type, e.value
         if t == h.trigger and v == 'RELEASE':
@@ -531,8 +541,8 @@ class Translator:
             return [('event', e.but(type=c.type, ctrl=c.ctrl, shift=c.shift, alt=c.alt))]
         if t == h.trigger and v == 'PRESS':
             if e.is_repeat:
-                return [('swallow',)]  # 按住不放的連發
-            return None  # 同一個鍵又按下：上一次的放開沒收到
+                return [('swallow',)]  # key repeat while held
+            return None  # the same key pressed again: the previous release never arrived
         if h.pending:
             if t in MOVE:
                 p = h.press
@@ -556,7 +566,7 @@ class Translator:
         if v == 'PRESS' and (t, e.ctrl, e.shift, e.alt) == tb.cancel:
             return [('event', e.but(type='ESC', ctrl=False, shift=False, alt=False))]
         if v == 'PRESS' and not busy and t not in MOD_KEYS:
-            # 工具沒在拖（例如刀子點下去還沒放開）：指令照樣有效
+            # The tool is not dragging (e.g. a knife point pressed and not released yet): commands still work
             slot = tb.press.get(('WHEEL' if t in WHEELS else t, e.ctrl, e.shift, e.alt)) or {}
             a = slot.get('click')
             if a is not None and a.kind == 'cmd' and not (e.is_repeat and a.id not in REPEAT):
@@ -564,12 +574,12 @@ class Translator:
         if not h.remap:
             return [('event', e)]
         if t in MOD_KEYS:
-            return [('swallow',)]  # 按住期間修飾鍵維持原本按法的樣子
+            return [('swallow',)]  # while held, the modifier keys stay as the original binding has them
         return [('event', e.with_mods(h.canon.mods))]
 
 
 def raw_mods_before(e):
-    """修飾鍵事件發生「之前」按著的修飾鍵。"""
+    """The modifier keys held "before" the modifier key event happened."""
     m = list(raw_mods(e))
     i = MOD_KEYS.get(e.type)
     if i is not None and e.value in ('PRESS', 'RELEASE'):
@@ -578,15 +588,16 @@ def raw_mods_before(e):
 
 
 class DoubleClick:
-    """自己判斷雙擊：同一個鍵放開後很快又在差不多的地方按下。
+    """Our own double-click check: the same button is pressed again soon after its release, at about the same place.
 
-    Blender 有時不會把第二下標成 DOUBLE_CLICK（例如兩下之間有別的鍵盤事件），工具就分不出來；
-    這裡用時間和距離再判斷一次，兩種只要一種成立就算雙擊。
+    Blender sometimes does not flag the second press as DOUBLE_CLICK (e.g. when another keyboard event came
+    between the two presses), and then the tool cannot tell; here it is checked once more by time and distance,
+    and either of the two ways is enough to count as a double-click.
     """
 
     def __init__(self):
-        self.last = None  # (種類, 時間, x, y)
-        self.after_double = False  # 剛雙擊過：下一次放開不算（連點三下不是兩次雙擊）
+        self.last = None  # (type, time, x, y)
+        self.after_double = False  # just double-clicked: skip the next release (3 clicks are not 2 double-clicks)
 
     def mark(self, e):
         if e.type not in BUTTONS:

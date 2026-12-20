@@ -15,7 +15,7 @@
 按鍵可以在 Edit > Preferences > Add-ons > Paintopo（展開）裡改。
 
 支援 **Blender 5.2 以上**（5.2、5.3 測試過），以擴充套件（Extension，`blender_manifest.toml`）的格式發佈。
-目前版本 **1.2.0**。
+目前版本 **1.2.1**。
 
 ## 教學影片
 
@@ -25,9 +25,9 @@ https://github.com/user-attachments/assets/306a5a6b-322d-4335-b474-36623a7e30f9
 
 ## 安裝（Blender 5.2 以上）
 
-到 [Releases](https://github.com/IMTDGo/Paintopo/releases) 下載 `paintopo-1.2.0.zip`（或在 repo 根目錄用下面的指令自己打包），拖進 Blender 視窗，或用
+到 [Releases](https://github.com/IMTDGo/Paintopo/releases) 下載 `paintopo-1.2.1.zip`（或在 repo 根目錄用下面的指令自己打包），拖進 Blender 視窗，或用
 Edit > Preferences > Get Extensions，右上角 ⌄ 選單 > **Install from Disk…**。
-已經裝了舊版的話，直接裝新版會覆蓋，不用先移除；裝完建議重開 Blender。
+已經裝了舊版的話，直接裝新版會覆蓋，不用先移除，也不用重開 Blender。
 
 打包（在 repo 根目錄執行；會先驗證 manifest，並自動排除 `__pycache__`）：
 
@@ -328,6 +328,16 @@ Alt+左鍵直直畫過額頭的網格和剛拉的那條面 → 預覽 1 圈、96
   面模式在兩圈之間畫一條線 → bridge 預覽（和一般區域一樣的格線），Enter → 54 → 390 面；從標題列模式選單選 Object Mode → 離開，選單變回 Object Mode；
   選著圓柱按 Retopo Mode → 直接開始、欄位填好，再按一次 → 離開。整個過程視窗真的重畫標題列沒有錯誤訊息。
 
+### 1.2.0 → 1.2.1
+
+- Blender Extensions 審核要求：**模組的匯入改成官方的寫法**（Add-on Development Setup > Reloading Scripts）。
+  `__init__.py` 第一次載入時用相對匯入把 16 個子模組全部匯入，Reload Scripts 時用 `importlib.reload` 逐一重新載入
+  （順序照相依關係）；所有 import 都移到檔案開頭，函式裡不再有 import。功能和操作都沒有變。
+- 工具執行中開新檔、開別的檔或關 Blender：現在會照常收尾（拿掉繪製 handler、釋放 BMesh）。
+  以前這兩個繪製 handler 會留到 Blender 關掉為止，關 Blender 時主控台還會出現 `Not freed memory blocks`。
+- 停用外掛時把排了還沒執行的計時器一起取消；側邊欄一行提示文字結尾的句點拿掉。
+- 程式裡的註解和 docstring 全部從繁體中文改成英文，方便審核人員和其他開發者閱讀；程式碼本身沒有任何更動。
+
 ### 1.1.0 → 1.2.0
 
 - 為了上架 Blender Extensions 平台：**拿掉 3D 視窗左上角模式選單裡的 Retopo Mode**（以前是把 Blender 的標題列換掉），
@@ -413,7 +423,7 @@ GPL-3.0-or-later，全文見 [LICENSE](LICENSE)（和 `paintopo/blender_manifest
 [中文](#paintopo) | **English**
 
 Paintopo is a retopology extension for **Blender 5.2 and later** (tested on 5.2 and 5.3): you draw the new topology straight onto the high-poly model.
-Current version **1.2.0**, released as a Blender extension (`blender_manifest.toml`). License: GPL-3.0-or-later.
+Current version **1.2.1**, released as a Blender extension (`blender_manifest.toml`). License: GPL-3.0-or-later.
 
 Two modes, both inside **Retopo Mode**:
 
@@ -433,9 +443,9 @@ https://github.com/user-attachments/assets/306a5a6b-322d-4335-b474-36623a7e30f9
 
 ### Install (Blender 5.2 and later)
 
-Download `paintopo-1.2.0.zip` from [Releases](https://github.com/IMTDGo/Paintopo/releases) and drag it into Blender, or use
+Download `paintopo-1.2.1.zip` from [Releases](https://github.com/IMTDGo/Paintopo/releases) and drag it into Blender, or use
 Edit > Preferences > Get Extensions > ⌄ (top right) > **Install from Disk…**.
-Installing over an older version replaces it; restart Blender afterwards.
+Installing over an older version replaces it; no restart is needed.
 
 To build the zip yourself, run this from the repo root (it validates the manifest and skips `__pycache__`):
 
@@ -573,6 +583,18 @@ quad size. Release builds, Esc cancels.
 
 22 background suites (545 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
 Blender window with screenshots. The detailed logs are in the Chinese section (測試結果).
+
+### Changes in 1.2.1
+
+- Requested by the Blender Extensions review: **modules are imported the way the official guide asks for**
+  (Add-on Development Setup > Reloading Scripts). `__init__.py` imports all 16 sub-modules with relative imports on
+  first load and reloads each of them with `importlib.reload` on Reload Scripts, in dependency order; every import now
+  sits at the top of its file, none inside a function. Nothing changes in how the tools work.
+- Loading another file or quitting Blender while Retopo Mode is running now cleans up (draw handlers removed, BMesh
+  freed). Before, the two draw handlers stayed registered until Blender closed.
+- The pending start timer is cancelled when the add-on is disabled; one sidebar hint lost its trailing full stop.
+- All code comments and docstrings are now in English (they were in Traditional Chinese), so reviewers and other
+  developers can read them; no code changed for this.
 
 ### Changes in 1.2.0
 

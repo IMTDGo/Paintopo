@@ -1,17 +1,22 @@
-"""點模式和面模式共用的網格工具：拾取點 / 邊、Ctrl+Shift 標記刪除點線面。
+"""Mesh tools shared by Point mode and Face mode: picking points / edges, and marking points, edges and faces
+for deletion with Ctrl+Shift.
 
-  Ctrl+Shift 停在網格上      紅色標記點 / 邊 / 面（點 > 邊 > 面，游標在面中間才是面）
-  Ctrl+Shift+左鍵拖曳        連續標記同一種，放開左鍵才刪；刪掉後留下的孤立邊和點一起清掉；
-                             刪內部的邊 = 合併兩側的面
+  Ctrl+Shift over the mesh   red mark on a point / edge / face (point > edge > face; a face only when the cursor is
+                             in the middle of it)
+  Ctrl+Shift+LMB drag        keeps marking the same kind, deleted only when LMB is released; isolated edges and
+                             points left behind by the deletion are removed with it;
+                             deleting an inner edge = merging the faces on both sides
 """
 
 import bmesh
+
+from .draw import COLOR_DELETE, COLOR_DELETE_LINE
 
 PICK_PX = 14.0
 
 
 def point_seg_2d(p, a, b):
-    """點 p 到線段 ab 的距離，和最近點在線段上的位置 t（0–1）。"""
+    """Distance from point p to segment ab, and the position t (0–1) of the closest point on the segment."""
     ab = b - a
     L2 = ab.length_squared
     t = 0.0 if L2 <= 0 else max(0.0, min(1.0, (p - a).dot(ab) / L2))
@@ -19,7 +24,7 @@ def point_seg_2d(p, a, b):
 
 
 class MeshPick:
-    """需要 self.ctx（ToolContext）。"""
+    """Needs self.ctx (ToolContext)."""
 
     @property
     def rm(self):
@@ -59,13 +64,15 @@ class MeshPick:
                 best, bd = (e, t), d
         return best
 
-    # ------------------------------------------------------------------ Ctrl+Shift：標記刪除
+    # ------------------------------------------------------------------ Ctrl+Shift: mark for deletion
 
     def _delete_target(self, co, what=None):
-        """Ctrl+Shift 指到的東西：點 > 邊 > 面。what 指定時只找那一種（拖曳連續標記用）。
+        """What Ctrl+Shift points at: point > edge > face. If what is given, only that kind is looked for (used to
+        keep marking during a drag).
 
-        面在螢幕上很小時，點和邊的拾取半徑跟著縮（最多到面大小的 30% / 15%），
-        游標在面中間時才選得到面；邊很短時點的半徑也縮（最多到邊長的 30%）。
+        When the face is small on screen, the pick radii of points and edges shrink with it (to at most
+        30% / 15% of the face size), and the face is only picked with the cursor in the middle of it; when an
+        edge is short, the point radius shrinks too (to at most 30% of the edge length).
         """
         view = self.ctx.view
         r = self.ctx.face_under(co)
@@ -78,7 +85,8 @@ class MeshPick:
                 size = sum((ss[i] - ss[i - 1]).length for i in range(len(ss))) / len(ss)
                 rv, re_ = min(rv, size * 0.3), min(re_, size * 0.15)
         if what is None:
-            # 邊在螢幕上很短（例如很密的一圈邊）：點的拾取半徑最多到邊長的 30%，點在邊中間就是選邊
+            # The edge is short on screen (e.g. a dense edge loop): the point pick radius is at most 30% of the edge
+            # length, so pointing at the middle of the edge picks the edge
             near = self._find_edge(co, radius=re_)
             if near is not None:
                 scr = self._screen()
@@ -102,15 +110,16 @@ class MeshPick:
 
     @staticmethod
     def _delete_begin(target, co):
-        """按下 Ctrl+Shift+左鍵：開始一次標記（dict 交給 _mark / _apply_delete）。"""
+        """Ctrl+Shift+LMB pressed: start one round of marking (the dict goes to _mark / _apply_delete)."""
         return {"kind": "delete", "what": target["what"] if target else None,
                 "marked": [target["elem"]] if target else [],
                 "seen": {target["elem"]} if target else set(), "last": co.copy()}
 
     def _mark(self, co, dr):
-        """拖曳中把經過的點 / 邊 / 面加進標記（只標同一種）；滑鼠移動快時沿路補取樣。
+        """During the drag, add the points / edges / faces passed over to the marks (one kind only); when the mouse
+        moves fast, extra samples are taken along the way.
 
-        回傳游標現在指到的東西（給 hover 顯示）。
+        Returns what the cursor points at now (for the hover display).
         """
         last = dr["last"]
         steps = max(1, min(64, int((co - last).length / self.ctx.view.px(6.0))))
@@ -121,7 +130,8 @@ class MeshPick:
             if tgt is None:
                 continue
             if dr["what"] == "edge" and tgt["elem"] not in dr["seen"]:
-                # 沿著一圈邊拖過頂點時，那裡幾條邊交會、距離都差不多：只在邊的中段才標，不會標到交叉的邊
+                # Dragging along an edge loop past a vertex, several edges meet there at about the same distance:
+                # mark an edge only in its middle part, so the crossing edges do not get marked
                 a, b = scr[tgt["elem"].verts[0].index], scr[tgt["elem"].verts[1].index]
                 if a is not None and b is not None and not 0.15 <= point_seg_2d(q, a, b)[1] <= 0.85:
                     continue
@@ -133,7 +143,7 @@ class MeshPick:
         return self._delete_target(co, dr["what"])
 
     def _apply_delete(self, what, elems):
-        """刪除標記的東西，再把因此留下來的孤立邊、孤立點清掉。"""
+        """Delete what is marked, then remove the isolated edges and isolated points this leaves behind."""
         rm = self.rm
         bm = rm.bm
         elems = [x for x in elems if x.is_valid]
@@ -153,7 +163,8 @@ class MeshPick:
         if what == "vert":
             bmesh.ops.delete(bm, geom=elems, context='VERTS')
         elif what == "edge":
-            # 邊界上的邊：刪掉它的面；兩側都有面的邊：合併兩側（整圈都標就等於拿掉一圈 loop）
+            # Border edge: delete its face; edge with a face on both sides: merge the two sides (marking the whole
+            # loop amounts to removing one edge loop)
             if gone:
                 bmesh.ops.delete(bm, geom=list(gone), context='FACES_ONLY')
             inner = [e for e in elems if e.is_valid and len(e.link_faces) == 2]
@@ -171,7 +182,6 @@ class MeshPick:
         return True
 
     def _draw_del(self, p, what, elems, strong):
-        from .draw import COLOR_DELETE, COLOR_DELETE_LINE
         rm = self.rm
         fill = COLOR_DELETE if strong else (COLOR_DELETE[0], COLOR_DELETE[1], COLOR_DELETE[2], COLOR_DELETE[3] * 0.6)
         if what == "face":

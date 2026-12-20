@@ -1,22 +1,33 @@
-"""面模式：畫導引線，任何封閉區域都自動填四邊形。
+"""Face mode: draw guides; every closed region is filled with quads automatically.
 
-導引線構成一張畫在表面上的平面圖：
-  - 端點靠近節點 / 既有網格的開放頂點 / 別條線的中段，就接上去（中段會被切開成 T 字）
-  - 和別條線交叉就在交點切開；超出交點一小截的線頭自動剪掉
-  - Ctrl + 拖曳黃點可以移動它，放到別的節點上就合併（不按 Ctrl 從黃點上畫是畫新線）
-  - 左鍵在導引線上點一下：在那裡加一個節點（把線切成兩段）
-  - 右鍵在導引線上：刪掉那一段（兩個節點之間的那條線；游標停在線上時那段會亮起來）；
-    不在線上的右鍵是刀子（knife.py，Enter 切）。畫線、平滑到一半按右鍵 / Esc 只取消那一下
-  - Ctrl+右鍵在節點上：刪掉那個節點；剛好接兩條線就把兩條接成一條，否則接在它上面的線一起刪
-  - Ctrl+Shift+左鍵：標記刪除網格的點 / 邊 / 面（和點模式一樣，mesh_tools.py），放開才刪
-  - Alt+左鍵拖曳：視角切片（和點模式一樣，slice_cut.py），在下刀的地方長一圈面
-  - 既有網格的邊界會被當成「固定段數的導引線」，新區域可以直接接在舊網格旁邊
-  - 兩圈封閉的邊界（例如兩次切片長出來的圈）之間畫一條導引線：預覽一段管子把它們接起來（bridge），
-    兩圈段數不同時中間一排自動轉接（差偶數才行）
-  - 在封閉的洞裡點一下（或畫一圈把洞圈起來）：預覽把洞填起來，貼著表面曲率；再點一下取消
-  - Shift 是平滑筆刷（和點模式共用 brush.py）：網格上白色（邊界不動），網格外按下 Shift 黃色
-    （邊界一起平滑，Shift 按著不放就一直是黃色）；貼在邊界頂點上的節點跟著頂點走
-區域 = 平面圖的面（用每個節點上各條線的夾角排序來繞），依角數挑填法（patterns.py）。
+The guides form a planar graph drawn on the surface:
+  - An end point close to a node / an open vertex of the existing mesh / the middle of another line connects to
+    it (a line hit in the middle is cut there, forming a T)
+  - Lines that cross are cut at the crossing; a short stub left sticking out past the crossing is trimmed
+    automatically
+  - Ctrl + dragging a yellow node moves it; dropped on another node the two merge (without Ctrl, drawing from a
+    yellow node draws a new line)
+  - LMB click on a guide: adds a node there (cutting the line in two)
+  - RMB on a guide: deletes that segment (the line between two nodes; the segment lights up while the cursor is
+    on the line); RMB off the lines is the knife (knife.py, Enter cuts). RMB / Esc while drawing a line or
+    smoothing only cancels that one action
+  - Ctrl+RMB on a node: deletes that node; if exactly two lines meet there they are joined into one, otherwise
+    the lines attached to it are deleted too
+  - Ctrl+Shift+LMB: marks points / edges / faces of the mesh for deletion (same as Point mode, mesh_tools.py);
+    they are deleted on release
+  - Alt+LMB drag: slice (same as Point mode, slice_cut.py); a ring of faces grows where the cut goes
+  - The border of the existing mesh is treated as "guides with a fixed segment count", so a new region can
+    attach directly to the old mesh
+  - A guide drawn between two closed border loops (e.g. the rings grown by two slices): previews a tube joining
+    them (bridge); when the two loops differ in segment count the middle row transitions automatically (the
+    difference has to be even)
+  - A click inside a closed hole (or a loop drawn around the hole): previews the hole filled, following the
+    surface curvature; click again to cancel
+  - Shift is the smooth brush (brush.py, shared with Point mode): white over the mesh (the border stays put),
+    yellow when Shift is pressed off the mesh (the border is smoothed too; it stays yellow for as long as Shift
+    is held); a node attached to a border vertex follows the vertex
+Region = a face of the planar graph (traced by sorting the lines at each node by angle); the fill pattern is
+picked by the number of corners (patterns.py).
 """
 
 import json
@@ -29,11 +40,12 @@ from mathutils.kdtree import KDTree
 
 from . import brush, core, patterns, slice_cut
 from .capture import StrokeCapture
+from .draw import COLOR_BAD, COLOR_CURRENT, COLOR_GRID, COLOR_GUIDE, COLOR_HOVER, COLOR_NODE, COLOR_VERT
 from .knife import Knife
 from .mesh_tools import MeshPick
 
-# 上方提示介面的按鍵說明：(spec, 說明)；spec 見 keymap.spec_tokens（按鍵跟著偏好設定變）
-HINTS = [  # 排成兩欄：左邊畫線 / 節點，右邊刀子、切片、平滑、密度
+# Key hints of the top hint panel: (spec, description); for spec see keymap.spec_tokens (keys follow the preferences)
+HINTS = [  # laid out in two columns: drawing / nodes on the left; knife, slice, smooth, density on the right
     (('act', 'f_main', 'drag'), "draw a guide; closed areas fill (between two rings = bridge)"),
     (('act', 'f_main', 'click'), "on a guide = add a node; in a hole = fill it"),
     (('act', 'f_ctrl', 'drag'), "move a yellow node (onto a node = merge)"),
@@ -47,11 +59,11 @@ HINTS = [  # 排成兩欄：左邊畫線 / 節點，右邊刀子、切片、平�
 ]
 SHIFT_KEYS = {'LEFT_SHIFT', 'RIGHT_SHIFT'}
 
-SNAP_PX = 28.0       # 吸附半徑（乘介面縮放）
-NODE_PX = 10.0       # 點導引線加節點時，離黃點這個距離內不加（點在黃點上不會多一個點）
-LINE_PX = 12.0       # 左鍵在導引線這個距離內點一下 = 加節點
-TRIM_PX = 40.0       # 交點外多出來、短於這個長度的線頭會被剪掉
-CORNER_DEG = 40.0    # 轉角大於這個角度才算區域的角
+SNAP_PX = 28.0       # snap radius (times the UI scale)
+NODE_PX = 10.0       # clicking a guide this close to a yellow node adds no node (a click on a yellow node adds nothing)
+LINE_PX = 12.0       # an LMB click within this distance of a guide = add a node
+TRIM_PX = 40.0       # a stub sticking out past a crossing is trimmed if shorter than this length
+CORNER_DEG = 40.0    # only a turn larger than this angle counts as a corner of the region
 MOVE = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}
 
 
@@ -65,9 +77,11 @@ class Region:
                  "raw", "alts", "trans")
 
     def __init__(self, raw, alts, center, outline):
-        self.raw = raw        # 繞一圈的半邊（從節點出發的線）
-        # 填法的選法 [(角（raw 的索引）, 轉接)]：第一個是照轉角算的，後面是解不出來時的備案。
-        # 轉接：None = 對邊段數要相同；0 / 1 = 第 0、2 邊（或第 1、3 邊）可以差偶數段，中間插 3 → 1 轉接
+        self.raw = raw        # half-edges around the cycle (lines leaving a node)
+        # Fill alternatives [(corners (indices into raw), transition)]: the first is computed from the turns,
+        # the others are fallbacks for when that has no solution.
+        # Transition: None = opposite sides must have the same segment count; 0 / 1 = sides 0 and 2 (or sides 1 and 3)
+        # may differ by an even number of segments, with 3 → 1 transitions inserted in between
         self.alts = alts
         self.center = center
         self.outline = outline
@@ -93,7 +107,7 @@ class Region:
 
 
 class Patchy:
-    """不走一般區域解法的區域（兩圈之間的 bridge、填洞）：patch 已經算好。"""
+    """Region that skips the normal region solver (bridge between two loops, hole fill): patch already computed."""
     __slots__ = ("kind", "sides", "outline", "patch", "valid", "reason", "lines", "bad_lines", "center")
 
     def __init__(self, kind, sides, outline, patch, reason="", bad_lines=None):
@@ -109,43 +123,43 @@ class Patchy:
 
 
 class FaceTool(MeshPick):
-    ALT_LMB = True  # Alt+左鍵 = 視角切片（operator 不放行給 Blender）
+    ALT_LMB = True  # Alt+LMB = slice (the operator does not pass it through to Blender)
     name = "FACE"
 
     def __init__(self, ctx):
         self.ctx = ctx
-        self.nodes = {}        # nid -> Vector（世界座標）
-        self.strokes = {}      # sid -> core.Stroke（使用者畫的線，sid >= 0）
-        self.implicit = {}     # sid -> core.Stroke（既有網格邊界，sid < 0）
-        self.attached = set()  # 貼在網格邊界頂點上的節點
+        self.nodes = {}        # nid -> Vector (world space)
+        self.strokes = {}      # sid -> core.Stroke (lines drawn by the user, sid >= 0)
+        self.implicit = {}     # sid -> core.Stroke (borders of the existing mesh, sid < 0)
+        self.attached = set()  # nodes attached to border vertices of the mesh
         self._nid = 0
         self._sid = 0
         self.capture = None
         self.drag = None
         self.hover = None
         self.mouse = None
-        self.smooth = None       # Shift 平滑中：{"scr", "border", "pins", "base"}
-        self.brush_hover = None  # Shift 按著、沒在拖：None / False（白）/ True（黃）
-        self.line_hover = None   # 游標在導引線上：點一下會加節點的位置
-        self.stroke_hover = None # 游標在導引線上：右鍵會刪掉的那一段（sid）
-        self.yellow = False      # 在網格外按下 Shift：放開 Shift 前一直是黃色平滑
+        self.smooth = None       # Shift smoothing in progress: {"scr", "border", "pins", "base"}
+        self.brush_hover = None  # Shift held, not dragging: None / False (white) / True (yellow)
+        self.line_hover = None   # cursor on a guide: where a click would add a node
+        self.stroke_hover = None # cursor on a guide: the segment RMB would delete (sid)
+        self.yellow = False      # Shift was pressed off the mesh: yellow smoothing until Shift is released
         self.regions = []
-        self.preview_error = False  # 上次 refresh 出錯（例外印在系統主控台）
-        self._stats = None       # 填下去會多幾個點 / 邊 / 面（preview_stats 算，regions 變了就清掉）
-        self._open_cache = None  # (網格版本, 開放頂點, KDTree)：preview_stats 用
-        self.holes = []          # 要填的洞：那圈邊界上一個頂點的位置（世界座標）
-        self._loops = []         # 網格的邊界圈（_link_mesh 算）
-        self._per_loop = {}      # 邊界圈 → {圈上的索引: 貼在那裡的節點}
-        self._node_loop = {}     # 貼在邊界上的節點 → (圈, 索引)
+        self.preview_error = False  # the last refresh failed (the exception is printed to the system console)
+        self._stats = None       # points / edges / faces the fill adds (by preview_stats; cleared when regions change)
+        self._open_cache = None  # (mesh version, open vertices, KDTree): used by preview_stats
+        self.holes = []          # holes to fill: position of one vertex on that border loop (world space)
+        self._loops = []         # border loops of the mesh (computed by _link_mesh)
+        self._per_loop = {}      # border loop → {index on the loop: node attached there}
+        self._node_loop = {}     # node attached to a border → (loop, index)
         self._patch_cache = {}
         self._rs_cache = {}
-        self._int_cache = {}     # 段數求解：同一組問題上次的解
-        self.slice = None        # Alt+左鍵切片拖曳中（slice_cut 的手勢 dict）
-        self.delete = None       # Ctrl+Shift+左鍵標記刪除中（mesh_tools 的 dict）
-        self.del_hover = None    # Ctrl+Shift 停著：會標到的點 / 邊 / 面
+        self._int_cache = {}     # segment count solver: the last solution of the same problem
+        self.slice = None        # Alt+LMB slice drag in progress (the gesture dict of slice_cut)
+        self.delete = None       # Ctrl+Shift+LMB marking for deletion in progress (the dict of mesh_tools)
+        self.del_hover = None    # Ctrl+Shift hovering: the point / edge / face that would be marked
         self.knife = Knife(ctx)
 
-    # ------------------------------------------------------------------ 狀態
+    # ------------------------------------------------------------------ State
 
     def state(self):
         return ({k: p.copy() for k, p in self.nodes.items()},
@@ -183,7 +197,7 @@ class FaceTool(MeshPick):
             self.nodes, self.strokes, self.holes = {}, {}, []
         self.refresh()
 
-    # ------------------------------------------------------------------ 小工具
+    # ------------------------------------------------------------------ Helpers
 
     def _new_node(self, p):
         nid = self._nid
@@ -215,11 +229,11 @@ class FaceTool(MeshPick):
                 st.touch()
 
     def _cleanup(self):
-        """整理導引線：
-        - 極短的碎線：兩端節點合併
-        - 兩條線連同樣的兩個節點、而且幾乎疊在一起：只留一條
-        - 接在交叉點上、另一頭懸空的短線頭：剪掉
-        - 沒有線的節點：刪掉
+        """Tidy up the guides:
+        - Tiny line fragments: their two end nodes are merged
+        - Two lines joining the same two nodes and lying almost on top of each other: only one is kept
+        - A short stub attached to a crossing with its other end loose: trimmed
+        - Nodes without any line: deleted
         """
         view = self.ctx.view
         tiny = view.px(6.0)
@@ -278,10 +292,10 @@ class FaceTool(MeshPick):
             pts[-1] = self.nodes[b].copy()
             self._add_stroke(pts, a, b)
 
-    # ------------------------------------------------------------------ 吸附
+    # ------------------------------------------------------------------ Snapping
 
     def _snap(self, co2d, skip_node=None, skip_strokes=()):
-        """依序找：節點 → 網格開放頂點 → 別條線的中段。"""
+        """Search in order: node → open vertex of the mesh → the middle of another line."""
         ctx = self.ctx
         view, surf, tol = ctx.view, ctx.surface, ctx.tol
         radius = view.px(SNAP_PX)
@@ -348,7 +362,7 @@ class FaceTool(MeshPick):
                 best, bd = nid, d
         return best
 
-    # ------------------------------------------------------------------ 新增導引線
+    # ------------------------------------------------------------------ Adding guides
 
     def _degrees(self):
         deg = {}
@@ -358,11 +372,13 @@ class FaceTool(MeshPick):
         return deg
 
     def _crossings(self, pts):
-        """新線和舊線在螢幕上的交點（深度也要接近），依新線上的位置排序。
+        """Crossings of the new line with the old lines on screen (the depths must be close too), sorted by position
+        along the new line.
 
-        交點如果就在舊線一個「已經接了兩條以上線」的節點旁邊，視為新線經過那個節點
-        （node 設成那個節點，不另外切舊線）；舊線的懸空線頭則照樣切，多出來的線頭之後會被剪掉。
-        回傳 (hits, 新線在螢幕上的總長)。
+        A crossing right next to a node of the old line that "already joins two or more lines" counts as the new
+        line passing through that node (node is set to that node and the old line is not cut separately); a loose
+        end of an old line is still cut as usual, and the extra stub is trimmed afterward.
+        Returns (hits, total length of the new line on screen).
         """
         ctx = self.ctx
         view = ctx.view
@@ -383,7 +399,7 @@ class FaceTool(MeshPick):
                 pn = pts[i].lerp(pts[i + 1], t)
                 po = st.points[j].lerp(st.points[j + 1], u)
                 if (pn - po).length > gap:
-                    continue  # 螢幕上交叉，但其實一前一後
+                    continue  # they cross on screen, but one is actually in front of the other
                 node, nd = None, radius
                 for end in (st.n0, st.n1):
                     e2d = view.to2d(self.nodes[end])
@@ -398,7 +414,8 @@ class FaceTool(MeshPick):
             if out and ((h["x"] - out[-1]["x"]).length < 2.0 or
                         (h["node"] is not None and h["node"] == out[-1]["node"])):
                 continue
-            # 同一條舊線在很短的距離內被交叉好幾次（舊線在螢幕上折返）：只算第一次
+            # Several crossings of the same old line within a very short distance (the old line doubles back on screen):
+            # only the first one counts
             if h["sid"] in last_on and h["arc"] - last_on[h["sid"]] < radius:
                 continue
             last_on[h["sid"]] = h["arc"]
@@ -414,7 +431,7 @@ class FaceTool(MeshPick):
         reach = view.px(TRIM_PX)
         lasso = self._lasso_holes(cap.pts2d)
         if lasso:
-            # 畫一圈把封閉的洞圈起來：那些洞要填（不留這條線）
+            # A loop drawn around closed holes: those holes are to be filled (the line itself is not kept)
             ctx.push_undo()
             for li in lasso:
                 if self._hole_index(li) is None:
@@ -423,9 +440,12 @@ class FaceTool(MeshPick):
             return True
         ctx.push_undo()
 
-        # 先看頭尾附近有沒有和舊線交叉：有的話是「畫過頭」，以交點為準，不做端點吸附
-        # 直接用螢幕上等距取樣、raycast 回表面的點。不在 3D 重取樣：線跨過深的凹槽或輪廓時，
-        # 3D 重取樣會在斷層上補點，投回表面後在螢幕上折來折去，和別條線交叉好幾次。
+        # First see whether the line crosses an old line near its start or end: if so it was "drawn too far"; the
+        # crossing wins and no end-point snapping is done
+        # This uses the points sampled at equal spacing on screen and ray-cast back onto the surface, as they are.
+        # No resampling in 3D: where the line crosses a deep groove or a silhouette,
+        # 3D resampling would add points across the depth gap; projected back onto the surface they fold back and forth
+        # on screen and cross other lines several times.
         raw = cap.polyline()
         hits, total = self._crossings(raw)
         over0 = any(h["node"] is None and h["arc"] < reach for h in hits)
@@ -466,7 +486,7 @@ class FaceTool(MeshPick):
             a, b = ends[k], ends[k + 1]
             short = self._len2d(pc) < reach
             if last > 0 and short and ((k == 0 and start is None) or (k == last and end is None)):
-                continue  # 超出交點的線頭
+                continue  # the stub sticking out past the crossing
             if a == b and self._len2d(pc) < view.px(SNAP_PX):
                 continue
             pc[0], pc[-1] = self.nodes[a].copy(), self.nodes[b].copy()
@@ -475,7 +495,7 @@ class FaceTool(MeshPick):
         self.refresh()
         return True
 
-    # ------------------------------------------------------------------ 拖動節點
+    # ------------------------------------------------------------------ Dragging nodes
 
     def _deform(self, sid, base, nid, target):
         st = self.strokes[sid]
@@ -553,10 +573,12 @@ class FaceTool(MeshPick):
         self._cleanup()
         self.refresh()
 
-    # ------------------------------------------------------------------ 既有網格邊界
+    # ------------------------------------------------------------------ Existing mesh borders
 
     def _link_mesh(self):
-        """把落在網格邊界頂點上的節點標成 attached，並沿邊界生成固定段數的導引線。"""
+        """Mark the nodes that lie on border vertices of the mesh as attached, and generate guides with a fixed
+        segment count along the border.
+        """
         rm = self.ctx.rm
         self.implicit = {}
         self.attached = set()
@@ -599,7 +621,7 @@ class FaceTool(MeshPick):
                 self.implicit[sid] = core.Stroke(pts, marks[k0], marks[k1], exact=True, key=key)
                 sid -= 1
 
-        # 使用者沿著網格邊界又描了一次的線：以網格為準
+        # A line the user traced once more along the mesh border: the mesh wins
         q = self.ctx.quad_size
         for usid, ust in list(self.strokes.items()):
             for ist in self.implicit.values():
@@ -611,7 +633,7 @@ class FaceTool(MeshPick):
                     del self.strokes[usid]
                     break
 
-    # ------------------------------------------------------------------ 找區域
+    # ------------------------------------------------------------------ Finding regions
 
     def _find_regions(self):
         ctx = self.ctx
@@ -624,7 +646,7 @@ class FaceTool(MeshPick):
             deg[st.n0] = deg.get(st.n0, 0) + 1
             deg[st.n1] = deg.get(st.n1, 0) + 1
         changed = True
-        while changed:  # 去掉懸空的線（區域只看封閉的部分）
+        while changed:  # drop dangling lines (regions only look at the closed part)
             changed = False
             for sid in list(graph):
                 st = graph[sid]
@@ -703,12 +725,12 @@ class FaceTool(MeshPick):
         navg.normalize()
         area = sum((pts[i] - c).cross(pts[(i + 1) % len(pts)] - c).dot(navg) for i in range(len(pts)))
         if area <= 0.0:
-            return None  # 外圈（順時針繞的那一面）
+            return None  # the outer cycle (the face traced clockwise)
         hit = ctx.surface.project(c, navg)
         center = hit[0] if hit is not None else c
         d = ctx.rm.distance_to_faces(center)
         if d is not None and d < 0.3 * ctx.quad_size:
-            return None  # 已經有網格的地方
+            return None  # a place that already has mesh
 
         turns = []
         for k, h in enumerate(cyc):
@@ -717,9 +739,11 @@ class FaceTool(MeshPick):
             turns.append(core.signed_angle(tin, dirs[h], normals[seq[k]]))
         corners = [k for k, t in enumerate(turns) if t > CORNER_DEG]
         alts = [(corners, None)]
-        # 備案：解不出來（例如三角形的一邊是 1 段的網格邊，兩根輻條加起來不可能是 1）時改成四邊形。
-        # 四邊形只要對邊段數相同，一定有解。角不夠就補轉得最多的節點（有別條線接進來的節點優先），
-        # 角太多就留轉得最多的四個。
+        # Fallback: when there is no solution (e.g. one side of a triangle is a mesh edge of 1 segment, and two spokes
+        # can never add up to 1), switch to a quad.
+        # A quad always has a solution as long as opposite sides have the same segment count. With too few corners, add
+        # the nodes that turn the most (nodes with another line coming in take priority),
+        # with too many corners, keep the four that turn the most.
         quad = corners if len(corners) == 4 else None
         if len(corners) != 4 and len(cyc) >= 4:
             if len(corners) < 4:
@@ -729,13 +753,15 @@ class FaceTool(MeshPick):
             else:
                 quad = sorted(sorted(corners, key=lambda k: turns[k], reverse=True)[:4])
             alts.append((quad, None))
-        # 最後的備案：四邊形的對邊段數被固定住對不上（例如上下兩邊都是既有網格的邊，6 段對 4 段）時，
-        # 讓其中一組對邊差偶數段，中間插一排 3 → 1 轉接。只在一般填法解不出來時才用。
+        # Last fallback: when the opposite sides of the quad have fixed segment counts that do not match (e.g. the
+        # top and bottom sides are both edges of the existing mesh, 6 segments against 4),
+        # let one pair of opposite sides differ by an even number of segments, with a row of 3 → 1 transitions in
+        # between. Only used when the normal fill patterns have no solution.
         if quad is not None:
             alts += [(quad, 0), (quad, 1)]
         return Region(cyc, alts, center, pts + pts[:1])
 
-    # ------------------------------------------------------------------ 分段數 + 填面
+    # ------------------------------------------------------------------ Segment counts + filling faces
 
     def _side_points(self, side, graph, values):
         out = []
@@ -752,8 +778,10 @@ class FaceTool(MeshPick):
         return out
 
     def refresh(self):
-        """重算所有區域的預覽。出錯時不丟出去：例外丟出去會讓整個工具停掉，
-        導引線又已經存回物件，下次一進來還是同樣的錯，就再也進不去了。"""
+        """Recompute the preview of every region. Errors are not raised: a raised exception would stop the whole
+        tool, and since the guides are already stored back on the object, the same error would come up again on
+        the next entry and the tool could never be entered again.
+        """
         self._stats = None
         try:
             self._refresh()
@@ -764,9 +792,11 @@ class FaceTool(MeshPick):
             self.preview_error = True
 
     def preview_stats(self):
-        """按下確定填面之後，網格會多幾個 (頂點, 邊, 面, 三角面)；沒有可以填的區域回傳 None。
+        """How many (vertices, edges, faces, triangles) the mesh gains once the fill is confirmed; None when no
+        region can be filled.
 
-        和 commit 一樣：相鄰區域共用的邊界、貼著既有網格開放邊界的點，距離在焊接距離內的算同一個點。
+        Same as commit: on borders shared by adjacent regions, and for points lying on an open border of the
+        existing mesh, points within the weld distance of each other count as one point.
         """
         if self._stats is not None:
             return self._stats or None
@@ -777,7 +807,8 @@ class FaceTool(MeshPick):
         rm, w = self.ctx.rm, self.ctx.weld
         key = (rm.version, id(rm.bm), len(rm.bm.verts))
         if self._open_cache is None or self._open_cache[0] != key:
-            # 既有網格的開放頂點：網格沒變就不用重掃（大網格每次掃一遍很慢）
+            # Open vertices of the existing mesh: no rescan while the mesh is unchanged (scanning a large mesh every
+            # time is slow)
             opn = [v for v in rm.bm.verts if rm.is_open(v)]
             kd_old = KDTree(len(opn))
             for i, v in enumerate(opn):
@@ -805,7 +836,7 @@ class FaceTool(MeshPick):
         def union(a, b):
             a, b = find(a), find(b)
             if a != b:
-                if b < n0:  # 既有的點當代表，後面才查得到它是不是既有的
+                if b < n0:  # an existing point becomes the root, so a later lookup can tell whether it is existing
                     a, b = b, a
                 parent[b] = a
 
@@ -831,14 +862,15 @@ class FaceTool(MeshPick):
         return self._stats
 
     def _refresh(self):
-        ctx = self.ctx
         self._link_mesh()
         regions, graph = self._find_regions()
         if len(self._rs_cache) > 4000:
             self._rs_cache.clear()
 
-        # 一起解所有區域的段數。有區域解不出來（或解出來的段數填不了）就換它的備案角再解一次，
-        # 備案也不行就把它拿掉重解：其他區域的段數不會被它拖累。
+        # Solve the segment counts of all regions together. When a region has no solution (or the counts found cannot
+        # be filled), switch to its fallback corners and solve again,
+        # if the fallbacks fail as well, take it out and solve again: the segment counts of the other regions are not
+        # dragged down by it.
         choice = [0] * len(regions)
         for _attempt in range(8):
             values, failed = self._solve(regions, graph, choice)
@@ -855,7 +887,9 @@ class FaceTool(MeshPick):
         self.regions = regions + self._bridge_regions() + self._hole_regions()
 
     def _solve(self, regions, graph, choice):
-        """依 choice（每個區域用第幾種角的選法，None = 先不填）解段數並建 patch。回傳 (values, 失敗的區域)。"""
+        """Solve the segment counts and build the patches according to choice (which corner alternative each region
+        uses; None = not filled for now). Returns (values, the regions that failed).
+        """
         q = self.ctx.quad_size
         prob = patterns.IntProblem()
         for sid, st in graph.items():
@@ -875,7 +909,8 @@ class FaceTool(MeshPick):
             neg = lambda terms: [(k, -c) for k, c in terms]
             a = lambda name, ri=ri: ("a", ri, name)
             if r.n == 4 and r.trans is not None:
-                # 第 p、p+2 邊差 2t 段（t 組 3 → 1 轉接，正負都可以）；另一組對邊照樣相同
+                # Sides p and p+2 differ by 2t segments (t sets of 3 → 1 transitions, positive or negative); the other
+                # pair of opposite sides is equal as usual
                 p = r.trans
                 prob.var(a("t"), 0.0, 4.0, lo=None)
                 r.rows = [prob.eq(S[p] + neg(S[p + 2]) + [(a("t"), -2)]), prob.eq(S[1 - p] + neg(S[3 - p]))]
@@ -930,7 +965,7 @@ class FaceTool(MeshPick):
             r.patch = patch
             r.valid = True
             if r.trans is not None and len(sides[0]) == len(sides[2]) and len(sides[1]) == len(sides[3]):
-                r.trans = None  # 允許轉接，但解出來對邊剛好一樣：其實沒用到
+                r.trans = None  # transition allowed, but the solution has equal opposite sides: not actually used
             v = patch.verts
             r.lines = [v[i] for e in patch.edges() for i in e]
         return values, failed
@@ -965,10 +1000,12 @@ class FaceTool(MeshPick):
                 return None
         return patterns.fill_ngon(surf, sides, spokes, relax)
 
-    # ------------------------------------------------------------------ 兩圈之間的 bridge、填洞
+    # ------------------------------------------------------------------ Bridge between two loops, hole filling
 
     def _bridge_regions(self):
-        """一條導引線、兩端各貼在一圈封閉的邊界上（那兩圈都只有這一個節點）：兩圈之間長一段管子。"""
+        """One guide whose two ends are each attached to a closed border loop (each of the two loops has only this
+        one node): a tube grows between the two loops.
+        """
         out = []
         loops, per_loop, nl = self._loops, self._per_loop, self._node_loop
         if not loops or not self.strokes:
@@ -988,7 +1025,7 @@ class FaceTool(MeshPick):
             mid = core.point_at(st.points, core.cumulative(st.points), st.length * 0.5)
             dm = rm.distance_to_faces(mid)
             if dm is not None and dm < 0.3 * q:
-                continue  # 線畫在既有的網格上（例如同一圈面的兩條邊界之間）
+                continue  # the line is drawn on the existing mesh (e.g. between the two borders of one ring of faces)
             LA, LB = loops[la], loops[lb]
             ra = [rm.co(v) for v in LA[ka:] + LA[:ka]]
             rb = patterns.align_ring(ra, [rm.co(v) for v in LB[kb:] + LB[:kb]])
@@ -1009,16 +1046,17 @@ class FaceTool(MeshPick):
         return [rm.co(v) for v in self._loops[li]]
 
     def _hole_like(self, li):
-        """這圈邊界圍著的是空的（洞），不是一塊網格的外框。
+        """This border loop surrounds empty space (a hole); it is not the outline of a piece of mesh.
 
-        邊界圈沿著面的繞行方向走（面在左手邊）：繞著洞是順時針、繞著一塊網格的外框是逆時針。
-        圈要大致朝同一邊（繞著柱子一圈的不算）。
+        A border loop follows the winding direction of the faces (faces on its left-hand side): clockwise round a
+        hole, counter-clockwise round the outline of a piece of mesh.
+        The loop has to face roughly one way (one that goes round a pillar does not count).
         """
         ctx = self.ctx
         pts = self._loop_pts(li)
         nrm = sum((ctx.surface.normal(p) for p in pts), Vector())
         if nrm.length < 0.3 * len(pts):
-            return False  # 繞著模型一圈（例如柱子上的一圈面）
+            return False  # goes all the way round the model (e.g. a ring of faces on a pillar)
         nrm.normalize()
         c = sum(pts, Vector()) / len(pts)
         area = sum((pts[i] - c).cross(pts[(i + 1) % len(pts)] - c).dot(nrm) for i in range(len(pts)))
@@ -1046,11 +1084,11 @@ class FaceTool(MeshPick):
                     li = k
                     break
             if li is None:
-                continue  # 那圈邊界已經不在了（填掉了、刪掉了）
+                continue  # that border loop is gone (filled or deleted)
             keep.append(hp)
             used.add(li)
             if li in self._per_loop:
-                continue  # 有導引線接在那圈上：交給一般的區域
+                continue  # a guide is attached to that loop: left to the normal regions
             pts = self._loop_pts(li)
             key = ("hole", ctx.rm.version, li, len(pts), ctx.relax)
             if key in self._patch_cache:
@@ -1064,7 +1102,9 @@ class FaceTool(MeshPick):
         return out
 
     def _hole_at(self, co):
-        """游標點在哪一圈封閉邊界圍著的洞裡（點的地方要在表面上、沒有網格）：圈的索引或 None。"""
+        """Which closed border loop surrounds the hole the cursor clicked in (the clicked spot must be on the surface
+        and have no mesh): the index of the loop, or None.
+        """
         ctx = self.ctx
         if not self._loops or self._over_mesh(co):
             return None
@@ -1110,7 +1150,9 @@ class FaceTool(MeshPick):
         return True
 
     def _lasso_holes(self, pts2d):
-        """畫的線頭尾接起來、整個圈住某幾圈封閉邊界（而且是洞）：回傳那些圈。"""
+        """The drawn line closes up (its two ends meet) and fully encloses some closed border loops (which are also
+        holes): returns those loops.
+        """
         view = self.ctx.view
         if len(pts2d) < 8 or (pts2d[0] - pts2d[-1]).length > view.px(SNAP_PX):
             return []
@@ -1151,13 +1193,13 @@ class FaceTool(MeshPick):
         self.refresh()
         return faces
 
-    # ------------------------------------------------------------------ 事件
+    # ------------------------------------------------------------------ Events
 
     def on_event(self, event, co):
         t, v = event.type, event.value
         self.mouse = co
         if (t in SHIFT_KEYS and v == 'RELEASE') or (t not in SHIFT_KEYS and not event.shift):
-            self.yellow = False  # 放開 Shift（拖曳中放開也算）就解除黃色筆刷
+            self.yellow = False  # releasing Shift (also in the middle of a drag) ends the yellow brush
         if self.slice is not None:
             return self._on_slice(event, co)
         if self.delete is not None:
@@ -1171,7 +1213,7 @@ class FaceTool(MeshPick):
                     self.refresh()
                 self._update_hover(co, event.shift, event.ctrl)
             elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-                self.delete = None  # 取消標記，什麼都不刪
+                self.delete = None  # cancel the marking, delete nothing
                 self._update_hover(co, event.shift, event.ctrl)
             return True
         if self.smooth is not None:
@@ -1180,19 +1222,19 @@ class FaceTool(MeshPick):
             elif t == 'LEFTMOUSE' and v == 'RELEASE':
                 self._smooth_end()
             elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-                self.ctx.undo()  # 平滑到一半取消（restore 會清掉 smooth）
+                self.ctx.undo()  # cancel in the middle of smoothing (restore clears smooth)
             return True
         if self.capture is not None:
             if t in MOVE:
                 self.capture.add(co)
             elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-                self.capture = None  # 畫到一半取消：這條線不要了
+                self.capture = None  # cancel in the middle of drawing: this line is discarded
                 self._update_hover(co, event.shift, event.ctrl)
             elif t == 'LEFTMOUSE' and v == 'RELEASE':
                 if self.capture.valid():
                     self._finish_stroke()
                 else:
-                    self.capture = None  # 只點了一下：點在導引線上就加節點，點在洞裡就填 / 取消填那個洞
+                    self.capture = None  # just a click: on a guide = add a node, in a hole = fill / unfill that hole
                     if not self._click_add(co):
                         li = self._hole_at(co)
                         if li is not None:
@@ -1205,7 +1247,7 @@ class FaceTool(MeshPick):
             elif t == 'LEFTMOUSE' and v == 'RELEASE':
                 self._drag_end()
             elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-                self.ctx.undo()  # 拖節點到一半取消：回到拖之前（restore 會清掉 drag）
+                self.ctx.undo()  # cancel in the middle of a node drag: back to before the drag (restore clears drag)
             return True
         if t in MOVE or t in {'LEFT_CTRL', 'RIGHT_CTRL'} or t in SHIFT_KEYS:
             ctrl = event.ctrl if t not in {'LEFT_CTRL', 'RIGHT_CTRL'} else v == 'PRESS'
@@ -1218,7 +1260,7 @@ class FaceTool(MeshPick):
             return False
         if t == 'RIGHTMOUSE':
             if v == 'RELEASE' and self.knife.press is not None:
-                self.knife.on_release(co)  # 右鍵拖曳 = 刀子拉一段直線
+                self.knife.on_release(co)  # RMB drag = the knife draws a straight segment
                 return True
             if v == 'PRESS' and event.ctrl and not event.shift:
                 nid = self._node_at(co)
@@ -1258,32 +1300,36 @@ class FaceTool(MeshPick):
 
     @property
     def busy(self):
-        """畫線、拖節點、平滑、切片、標記刪除到一半：所有事件先交給工具（Esc / 右鍵只取消那一下）。"""
+        """In the middle of drawing a line, dragging a node, smoothing, slicing or marking for deletion: every event
+        goes to the tool first (Esc / RMB only cancel that one action).
+        """
         return (self.capture is not None or self.drag is not None or self.smooth is not None
                 or self.slice is not None or self.delete is not None)
 
     def on_rmb(self, co):
-        """右鍵（沒按修飾鍵、沒在拖）：游標在導引線上就刪掉那一段；不在線上 = 刀子加一個點。不會離開工具。"""
+        """RMB (no modifier key, not dragging): with the cursor on a guide it deletes that segment; off the lines =
+        the knife adds a point. Does not leave the tool.
+        """
         sid = self._stroke_at(co)
         if sid is None:
             self.knife.on_press(co)
             return True
         self.ctx.push_undo()
         del self.strokes[sid]
-        self._cleanup()  # 沒有線的節點一起拿掉
+        self._cleanup()  # nodes left without a line are removed too
         self.refresh()
         self._update_hover(co, False, False)
         return True
 
     def on_esc(self):
-        """Esc（沒在拖）：取消刀子。"""
+        """Esc (not dragging): cancels the knife."""
         if self.knife.active:
             self.knife.clear()
             return True
         return False
 
     def _node_at(self, co):
-        """游標附近、看得到的節點（貼在網格邊界上的也算）。"""
+        """The visible node near the cursor (nodes attached to the mesh border count too)."""
         view = self.ctx.view
         best, bd = None, view.px(SNAP_PX)
         for nid, p in self.nodes.items():
@@ -1296,13 +1342,15 @@ class FaceTool(MeshPick):
         return best
 
     def _delete_node(self, nid):
-        """刪掉節點：剛好接兩條線就把兩條接成一條（點導引線加節點的反動作），否則接在它上面的線一起刪。"""
+        """Delete a node: if exactly two lines meet there they are joined into one (the reverse of clicking a guide
+        to add a node); otherwise the lines attached to it are deleted too.
+        """
         touching = [sid for sid, st in self.strokes.items() if nid in (st.n0, st.n1)]
         self.ctx.push_undo()
         if len(touching) == 2 and all(self.strokes[x].n0 != self.strokes[x].n1 for x in touching):
             s1, s2 = (self.strokes[x] for x in touching)
-            p1, a = (s1.points, s1.n0) if s1.n1 == nid else (s1.points[::-1], s1.n1)   # 走到 nid
-            p2, b = (s2.points, s2.n1) if s2.n0 == nid else (s2.points[::-1], s2.n0)   # 從 nid 出發
+            p1, a = (s1.points, s1.n0) if s1.n1 == nid else (s1.points[::-1], s1.n1)   # ends at nid
+            p2, b = (s2.points, s2.n1) if s2.n0 == nid else (s2.points[::-1], s2.n0)   # starts at nid
             for x in touching:
                 del self.strokes[x]
             self._add_stroke([q.copy() for q in p1] + [q.copy() for q in p2[1:]], a, b)
@@ -1315,7 +1363,9 @@ class FaceTool(MeshPick):
         return True
 
     def _on_slice(self, event, co):
-        """Alt+左鍵切片拖曳中（和點模式一樣）：移動更新預覽、滾輪調密度、放開建立、Esc / 右鍵取消。"""
+        """Alt+LMB slice drag in progress (same as Point mode): moving updates the preview, the wheel adjusts the
+        density, releasing builds it, Esc / RMB cancels.
+        """
         t, v = event.type, event.value
         ctx = self.ctx
         dr = self.slice
@@ -1334,12 +1384,12 @@ class FaceTool(MeshPick):
                 self.refresh()
             self._update_hover(co, event.shift, event.ctrl)
         elif v == 'PRESS' and t in {'ESC', 'RIGHTMOUSE'}:
-            self.slice = None  # 取消，什麼都不切
+            self.slice = None  # cancel, nothing is cut
             self._update_hover(co, event.shift, event.ctrl)
         return True
 
     def _stroke_at(self, co):
-        """游標附近（LINE_PX 內）、看得到的那一段導引線的 sid；既有網格的邊界不算。"""
+        """The sid of the visible guide segment near the cursor (within LINE_PX); existing mesh borders do not count."""
         ctx = self.ctx
         view = ctx.view
         best, bd = None, view.px(LINE_PX)
@@ -1356,7 +1406,7 @@ class FaceTool(MeshPick):
             self.hover = None
             self.del_hover = self._delete_target(co)
         elif ctrl:
-            self.hover = self._node_at(co)  # 黃點可以拖；貼在邊界上的不能拖，但 Ctrl+右鍵可以刪
+            self.hover = self._node_at(co)  # yellow = draggable; attached to the border = not, but Ctrl+RMB deletes it
         elif shift:
             self.hover = None
         else:
@@ -1366,7 +1416,7 @@ class FaceTool(MeshPick):
             self.stroke_hover = self._stroke_at(co)
 
     def _line_at(self, co):
-        """游標附近（LINE_PX 內）的導引線：(sid, seg, frac, 點)；太靠近節點的不算。"""
+        """The guide near the cursor (within LINE_PX): (sid, seg, frac, point); too close to a node does not count."""
         ctx = self.ctx
         view = ctx.view
         best, bd = None, view.px(LINE_PX)
@@ -1383,7 +1433,7 @@ class FaceTool(MeshPick):
         return best
 
     def _click_add(self, co):
-        """在導引線上點一下：在那裡加一個節點，線切成兩段。"""
+        """A click on a guide: adds a node there, cutting the line in two."""
         hit = self._line_at(co)
         if hit is None:
             return False
@@ -1395,10 +1445,12 @@ class FaceTool(MeshPick):
         self.refresh()
         return True
 
-    # ------------------------------------------------------------------ Shift：平滑
+    # ------------------------------------------------------------------ Shift: smoothing
 
     def _over_mesh(self, co):
-        """游標下有看得到的 retopo 面（模型背面、被高模擋住的不算）。"""
+        """A visible retopo face is under the cursor (faces on the back of the model, or hidden behind the high-poly,
+        do not count).
+        """
         return self.ctx.face_under(co) is not None
 
     def _smooth_begin(self, co, border):
@@ -1407,7 +1459,8 @@ class FaceTool(MeshPick):
         ctx.push_undo()
         pins = {}
         if border and self.attached:
-            # 貼在邊界頂點上的節點：記下是哪個頂點，邊界平滑時節點（和接到它的線）跟著走
+            # Nodes attached to border vertices: remember which vertex, so that when the border is smoothed the node
+            # (and the lines joined to it) follows along
             opn = [v for v in rm.bm.verts if rm.is_open(v)]
             if opn:
                 kd = KDTree(len(opn))
@@ -1453,7 +1506,7 @@ class FaceTool(MeshPick):
         self.refresh()
 
     def confirm(self):
-        """Enter：刀子有刀線就照它切，否則建立預覽的面。"""
+        """Enter: if the knife has a knife line, cut along it; otherwise build the previewed faces."""
         if len(self.knife.pts) >= 2:
             self.ctx.push_undo()
             n = self.knife.apply()
@@ -1470,7 +1523,7 @@ class FaceTool(MeshPick):
         self.yellow = False
         self.knife.clear()
 
-    # ------------------------------------------------------------------ 顯示
+    # ------------------------------------------------------------------ Display
 
     def status(self):
         if self.slice is not None:
@@ -1507,11 +1560,10 @@ class FaceTool(MeshPick):
         return HINTS
 
     def ui_at(self, co):
-        """面模式沒有自己的按鈕。"""
+        """Face mode has no buttons of its own."""
         return False
 
     def draw(self, p):
-        from .draw import COLOR_GRID, COLOR_GUIDE, COLOR_BAD, COLOR_NODE, COLOR_CURRENT, COLOR_HOVER, COLOR_VERT
         grid, bad, bad_tris = [], [], []
         for r in self.regions:
             if r.valid:
@@ -1522,12 +1574,13 @@ class FaceTool(MeshPick):
                 bad.extend(_segments(r.outline))
                 bad_tris.extend(_fill_tris(r.outline))
         p.lines(grid, COLOR_GRID, 1.5)
-        # 填不起來的區域：半透明紅色鋪滿，紅框畫在導引線上面（不然會被橘線蓋住）
+        # Regions that cannot be filled: covered with translucent red; the red outline is drawn on top of the guides
+        # (otherwise the orange lines would cover it)
         p.tris(bad_tris, (COLOR_BAD[0], COLOR_BAD[1], COLOR_BAD[2], 0.28))
         guide = []
         for st in self.strokes.values():
             guide.extend(_segments(st.points))
-        # 右鍵會刪掉的那一段：底下墊一條白色粗線（亮起來）
+        # The segment RMB would delete: a thick white line is laid underneath (it lights up)
         hs = self.strokes.get(self.stroke_hover) if self.capture is None and self.drag is None and self.smooth is None else None
         if hs is not None:
             p.lines(_segments(hs.points), (COLOR_HOVER[0], COLOR_HOVER[1], COLOR_HOVER[2], 0.75), 6.0)
@@ -1535,13 +1588,14 @@ class FaceTool(MeshPick):
         p.lines(bad, COLOR_BAD, 3.0)
         if self.capture is not None and len(self.capture.pts) > 1:
             p.lines(_segments(self.capture.pts), COLOR_CURRENT, 2.5)
-        # 黃點可以 Ctrl 拖曳；淺藍點貼在既有網格的邊界頂點上，位置固定
+        # Yellow nodes can be Ctrl-dragged; light blue nodes are attached to border vertices of the existing mesh and
+        # have a fixed position
         p.points([q for n, q in self.nodes.items() if n not in self.attached], COLOR_NODE, 9.0)
         p.points([q for n, q in self.nodes.items() if n in self.attached], COLOR_VERT, 9.0)
         if self.hover is not None and self.hover in self.nodes:
             p.points([self.nodes[self.hover]], COLOR_HOVER, 15.0)
         if self.line_hover is not None and self.capture is None and self.drag is None:
-            p.points([self.line_hover], COLOR_HOVER, 8.0)  # 點一下會在這裡加節點
+            p.points([self.line_hover], COLOR_HOVER, 8.0)  # a click would add a node here
         if self.drag is not None:
             p.points([self.nodes[self.drag["nid"]]], COLOR_HOVER, 15.0)
         if self.delete is not None:
@@ -1553,7 +1607,7 @@ class FaceTool(MeshPick):
         self.knife.draw(p)
 
     def draw_2d(self, p):
-        """Shift 平滑筆刷的圈（白：邊界不動；黃：連邊界）、切片的線、刀線。"""
+        """Shift smooth-brush ring (white: border stays put; yellow: border too), slice line, knife line."""
         border = self.smooth["border"] if self.smooth is not None else self.brush_hover
         if self.mouse is not None and border is not None:
             brush.draw_ring(p, self.ctx, self.mouse, border)
@@ -1563,7 +1617,7 @@ class FaceTool(MeshPick):
 
 
 def _fill_tris(outline):
-    """區域外框（表面上的封閉折線）切成三角形，用來鋪顏色。"""
+    """Cut the outline of a region (a closed polyline on the surface) into triangles, for filling it with color."""
     pts = [q for i, q in enumerate(outline) if i == 0 or (q - outline[i - 1]).length_squared > 1e-16]
     if len(pts) > 1 and (pts[0] - pts[-1]).length_squared < 1e-16:
         pts.pop()

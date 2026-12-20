@@ -1,9 +1,9 @@
-"""Paintopo 核心演算法：只用 mathutils，不碰 bpy，方便單獨測試。
+"""Paintopo core algorithms: mathutils only, no bpy, so they are easy to test on their own.
 
-  折線工具（重取樣、平滑、切割、2D 相交）
-  Stroke（導引線）
-  Coons patch、沿法線投影、切向 Relax
-  三次 Bezier 擬合（線模式）
+  Polyline tools (resampling, smoothing, cutting, 2D intersection)
+  Stroke (a guide)
+  Coons patch, projection along normals, tangential Relax
+  Cubic Bezier fitting (Line mode)
 """
 
 import itertools
@@ -16,7 +16,7 @@ _uid = itertools.count(1)
 
 
 # ---------------------------------------------------------------------------
-# 折線工具
+# Polyline tools
 # ---------------------------------------------------------------------------
 
 def polyline_length(pts):
@@ -31,9 +31,10 @@ def cumulative(pts):
 
 
 def resample(pts, segments):
-    """把折線重新取樣成 segments 段等弧長，回傳 segments + 1 個點。
+    """Resample the polyline into segments pieces of equal arc length; returns segments + 1 points.
 
-    頭尾兩點原樣複製，相鄰 patch 共用同一條筆畫時角點才會完全一致。
+    The first and last points are copied as they are, so that the corner points match exactly when adjacent
+    patches share the same stroke.
     """
     segments = max(1, int(segments))
     if len(pts) < 2:
@@ -58,7 +59,7 @@ def resample(pts, segments):
 
 
 def smooth(pts, iterations=3, factor=0.5):
-    """一維 Laplacian 平滑，去掉手抖；頭尾固定。"""
+    """1D Laplacian smoothing, removes hand jitter; both ends are fixed."""
     pts = [p.copy() for p in pts]
     for _ in range(iterations):
         new = [pts[0]]
@@ -71,7 +72,7 @@ def smooth(pts, iterations=3, factor=0.5):
 
 
 def point_at(pts, cum, dist):
-    """沿折線走 dist 的位置。"""
+    """The position at distance dist along the polyline."""
     if dist <= 0.0:
         return pts[0].copy()
     for i in range(len(pts) - 1):
@@ -83,17 +84,18 @@ def point_at(pts, cum, dist):
 
 
 def start_direction(pts, dist):
-    """從起點沿折線走 dist 之後的方向（用來判斷節點上各條線的夾角）。"""
+    """Direction after going dist along the polyline from its start (for the angles between the lines at a node)."""
     cum = cumulative(pts)
     d = min(dist, cum[-1])
     return point_at(pts, cum, max(d, 1e-9)) - pts[0]
 
 
 def start_tangent(pts, dist):
-    """起點的切線方向：二階單側差分 4·P(d) − P(2d) − 3·P(0)。
+    """Tangent direction at the start: second-order one-sided difference 4·P(d) − P(2d) − 3·P(0).
 
-    只拿弦的方向的話，彎的線（小圓圈）在節點兩側各偏 d/(2r)，會被誤判成轉角；
-    二階差分把曲率造成的誤差消掉，雜訊又比只看最前面一兩個點小。
+    With just the chord direction, a curved line (a small circle) is off by d/(2r) on each side of the node and
+    would be mistaken for a corner; the second-order difference cancels the error that comes from curvature, and
+    it is less noisy than looking at only the first one or two points.
     """
     cum = cumulative(pts)
     d = max(min(dist, cum[-1] * 0.5), 1e-9)
@@ -104,10 +106,10 @@ def start_tangent(pts, dist):
 
 
 def cut_polyline(pts, cuts):
-    """在多個位置把折線切開。
+    """Cut the polyline at several positions.
 
-    cuts: [(seg_index, frac, point)]，point 是切點的確切座標（兩段共用）。
-    回傳 len(cuts) + 1 段折線。
+    cuts: [(seg_index, frac, point)]; point is the exact coordinate of the cut (shared by both pieces).
+    Returns len(cuts) + 1 polylines.
     """
     cuts = sorted(cuts, key=lambda c: (c[0], c[1]))
     pieces = []
@@ -125,12 +127,12 @@ def cut_polyline(pts, cuts):
         if (nxt - cur[-1]).length > 1e-12:
             cur.append(nxt.copy())
     pieces.append(cur)
-    # 長度為 0 的片段（切點剛好落在頂點）補成兩點
+    # A piece of length 0 (the cut falls exactly on a vertex) is padded to two points
     return [pc if len(pc) >= 2 else [pc[0].copy(), pc[0].copy()] for pc in pieces]
 
 
 def closest_on_polyline_2d(pts2d, co):
-    """回傳 (距離, seg_index, frac)；pts2d 裡的 None（看不到的點）會被跳過。"""
+    """Returns (distance, seg_index, frac); None entries in pts2d (points that cannot be seen) are skipped."""
     best = (float("inf"), -1, 0.0)
     for i in range(len(pts2d) - 1):
         a, b = pts2d[i], pts2d[i + 1]
@@ -146,7 +148,7 @@ def closest_on_polyline_2d(pts2d, co):
 
 
 def segment_hits_2d(a2d, b2d):
-    """兩條 2D 折線（可含 None）的所有交點：[(i, t, j, u)]。"""
+    """All intersections of two 2D polylines (which may contain None): [(i, t, j, u)]."""
     def bbox(pts):
         xs = [p.x for p in pts if p is not None]
         ys = [p.y for p in pts if p is not None]
@@ -182,7 +184,7 @@ def segment_hits_2d(a2d, b2d):
 
 
 def signed_angle(a, b, n):
-    """a 轉到 b 的角度（繞 n，逆時針為正），單位：度。"""
+    """Angle from a to b (about n, counter-clockwise is positive), in degrees."""
     a = a - n * a.dot(n)
     b = b - n * b.dot(n)
     if a.length < 1e-12 or b.length < 1e-12:
@@ -196,14 +198,15 @@ def tangent_basis(n):
 
 
 # ---------------------------------------------------------------------------
-# 導引線
+# Guides
 # ---------------------------------------------------------------------------
 
 class Stroke:
-    """一條導引線：表面上的折線，兩端各接一個節點（可以是同一個：封閉線）。
+    """One guide: a polyline on the surface with a node at each end (possibly the same node: a closed line).
 
-    exact=True 表示這條線來自既有網格的邊界，點就是網格頂點，不能重取樣。
-    key 用來快取預覽網格；內容改了就換新的 key。
+    exact=True means the line comes from the border of the existing mesh: its points are mesh vertices and
+    must not be resampled.
+    key is used to cache the preview mesh; when the content changes it gets a new key.
     """
 
     __slots__ = ("points", "n0", "n1", "length", "exact", "key")
@@ -225,17 +228,17 @@ class Stroke:
 
 
 # ---------------------------------------------------------------------------
-# 填 patch
+# Filling patches
 # ---------------------------------------------------------------------------
 
 def coons_grid(bottom, right, top, left):
-    """雙線性 Coons patch（transfinite interpolation）。
+    """Bilinear Coons patch (transfinite interpolation).
 
     S(u,v) = (1-v)·C0(u) + v·C1(u) + (1-u)·D0(v) + u·D1(v)
              − [(1-u)(1-v)·P00 + u(1-v)·P10 + (1-u)v·P01 + uv·P11]
 
-    bottom: P00→P10，top: P01→P11，left: P00→P01，right: P10→P11。
-    回傳 grid[j][i]，j 是 v 方向（列），i 是 u 方向（欄）。
+    bottom: P00→P10, top: P01→P11, left: P00→P01, right: P10→P11.
+    Returns grid[j][i]; j runs along v (rows), i along u (columns).
     """
     nu = len(bottom) - 1
     nv = len(left) - 1
@@ -267,12 +270,14 @@ def coons_grid(bottom, right, top, left):
 
 
 def project_grid_along_normals(grid, nearest, ray_cast):
-    """把 Coons 內插出的內部點投到表面上。
+    """Project the inner points of a Coons interpolation onto the surface.
 
-    Coons 點可能埋在表面下很深（凹凸大的地方），直接找最近點容易跳到別的面，
-    沿視線投影又會在斜面上讓整排點錯位、折疊。
-    這裡把邊界點的表面法線也做一次 Coons 內插，得到每個內部點的「預期法線」，
-    從表面外側沿這條法線往回打，拿第一個命中點；打不到才退回最近點。
+    A Coons point may be buried deep below the surface (where the relief is strong); taking the nearest point
+    directly easily jumps to another face, and projecting along the view direction makes whole rows of points
+    shift and fold on a slanted surface.
+    Here the surface normals of the border points are Coons-interpolated as well, which gives every inner point
+    an "expected normal"; a ray is cast back along that normal from outside the surface and its first hit is
+    taken; only when the ray misses do we fall back to the nearest point.
     """
     nv = len(grid) - 1
     nu = len(grid[0]) - 1
@@ -306,7 +311,7 @@ def project_grid_along_normals(grid, nearest, ray_cast):
 
 
 # ---------------------------------------------------------------------------
-# 三次 Bezier 擬合（Schneider 1990 的簡化版）
+# Cubic Bezier fitting (a simplified version of Schneider 1990)
 # ---------------------------------------------------------------------------
 
 def bezier_point(seg, t):
@@ -330,7 +335,7 @@ def _chord_params(pts):
 
 
 def _fit_one(pts, u, t1, t2):
-    """固定兩端切線方向，最小平方求兩個 handle 長度。"""
+    """With the tangent directions at both ends fixed, solve the two handle lengths by least squares."""
     p0, p3 = pts[0], pts[-1]
     c00 = c01 = c11 = x0 = x1 = 0.0
     for p, t in zip(pts, u):
@@ -356,7 +361,7 @@ def _fit_one(pts, u, t1, t2):
 
 
 def fit_bezier(pts, tolerance, max_depth=6):
-    """把折線擬合成數段三次 Bezier：[(p0, h0, h1, p1), ...]。"""
+    """Fit the polyline with several cubic Bezier segments: [(p0, h0, h1, p1), ...]."""
     if len(pts) < 2:
         return [(pts[0].copy(),) * 4]
 

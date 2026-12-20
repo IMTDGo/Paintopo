@@ -1,11 +1,12 @@
-"""視窗繪製：3D 疊圖（導引線、預覽）與 2D 介面（模式外框、上方的提示介面）。
+"""Viewport drawing: 3D overlay (guides, previews) and 2D UI (mode frame, the hint panel at the top).
 
-上方的提示介面：
-  - 第一列：抓把（按住拖曳可以移動整個介面，雙擊回到原位）、PAINTOPO、模式分頁（點分頁切模式，
-    再點一次目前的分頁收起 / 打開按鍵說明）
-  - 狀態一行，下面是按鍵說明（兩欄），最下面一行是一般的指令（確認、復原、取消、背面剔除、離開）
-  - 按鍵畫成圖示：鍵帽、滑鼠（按的那一顆亮起來）、拖曳箭頭、雙擊 ×2、只要按著的 hold；
-    跟著偏好設定裡的按鍵設定變
+The hint panel at the top:
+  - First row: grip (hold and drag to move the whole panel, double-click to put it back), PAINTOPO, mode tabs
+    (click a tab to switch mode, click the current tab again to hide / show the key hints)
+  - One status line, below it the key hints (two columns), and at the bottom one line of general commands
+    (confirm, undo, cancel, backface culling, exit)
+  - Keys are drawn as icons: keycaps, a mouse (the button to press lights up), a drag arrow, ×2 for a
+    double-click, hold for keys that only need holding; they follow the key settings in the preferences
 """
 
 import math
@@ -30,16 +31,16 @@ COLOR_FILL_EDGE = (0.3, 1.0, 0.45, 1.0)
 COLOR_LOOP = (1.0, 0.85, 0.1, 1.0)
 COLOR_DELETE = (1.0, 0.2, 0.2, 0.5)
 COLOR_DELETE_LINE = (1.0, 0.25, 0.25, 1.0)
-COLOR_SEL = (1.0, 0.42, 0.0, 1.0)  # 點模式選取的邊界邊
-COLOR_KNIFE = (1.0, 0.3, 0.85, 1.0)  # 刀子
-COLOR_MOVE = (1.0, 1.0, 1.0, 0.85)  # 點模式：游標下可以拖的邊 / 面
+COLOR_SEL = (1.0, 0.42, 0.0, 1.0)  # border edges selected in Point mode
+COLOR_KNIFE = (1.0, 0.3, 0.85, 1.0)  # knife
+COLOR_MOVE = (1.0, 1.0, 1.0, 0.85)  # Point mode: the edge / face under the cursor that can be dragged
 
 MODE_COLORS = {
     "POINT": (0.35, 0.95, 0.5, 1.0),
     "FACE": (0.25, 0.8, 1.0, 1.0),
 }
 MODE_TABS = (("mode_point", "POINT", "Point"), ("mode_face", "FACE", "Face"))
-FOOTER = (  # 最下面一行：一般的指令
+FOOTER = (  # bottom line: the general commands
     (('act', 'confirm', 'click'), "confirm"),
     (('act', 'undo', 'click'), "undo"),
     (('act', 'cancel', 'click'), "cancel"),
@@ -72,7 +73,8 @@ class Painter:
         if not coords:
             return
         size *= self.scale
-        # 5.x：Vulkan / Metal 看 size uniform，OpenGL 看 point_size_set（實測只設 size 會變 5px），兩個都設
+        # 5.x: Vulkan / Metal read the size uniform, OpenGL reads point_size_set (tested: setting only size gives
+        # 5px), so both are set
         try:
             sh = gpu.shader.from_builtin('POINT_UNIFORM_COLOR')
             has_size = True
@@ -100,7 +102,9 @@ class Painter:
 
 
 def _ours(op):
-    """只畫在啟動工具的那個 3D 視窗；工具結束（或 operator 已經失效）就不畫。"""
+    """Draw only in the 3D viewport the tool was started in; once the tool has ended (or the operator is no longer
+    valid), draw nothing.
+    """
     try:
         if getattr(op, "_done", False):
             return False
@@ -145,10 +149,11 @@ def draw_2d(op):
 
 
 def hud_bounds(area, region):
-    """介面可以放的範圍（region 座標的 left, right, top）。
+    """The range the panel may occupy (left, right, top in region coordinates).
 
-    開了「區域重疊」時，標題列、工具設定列、左邊工具列、右邊側邊欄都蓋在 3D 視窗上，
-    介面要放在它們中間、標題列下面，才不會和 Blender 自己的按鈕疊在一起。
+    With "Region Overlap" on, the header, the tool settings bar, the toolbar on the left and the sidebar on the
+    right all lie over the 3D viewport; the panel has to sit between them and below the header, so that it does
+    not overlap Blender's own buttons.
     """
     left, right, top = 0.0, float(region.width), float(region.height)
     if area is None:
@@ -160,7 +165,7 @@ def hud_bounds(area, region):
             continue
         x0, y0, x1, y1 = r.x, r.y, r.x + r.width, r.y + r.height
         if x1 <= rx0 or x0 >= rx1 or y1 <= ry0 or y0 >= ry1:
-            continue  # 沒有蓋在 3D 視窗上
+            continue  # does not lie over the 3D viewport
         if r.type in {'HEADER', 'TOOL_HEADER'} and y0 > ry0 + region.height / 2:
             top = min(top, float(y0 - ry0))
         elif r.type == 'TOOLS' and x0 <= rx0 + 1:
@@ -170,7 +175,7 @@ def hud_bounds(area, region):
     return left, right, top
 
 
-# ---------------------------------------------------------------- 圓角矩形、按鍵圖示
+# ---------------------------------------------------------------- Rounded rectangles, key icons
 
 def _arc(cx, cy, r, a0, a1, n):
     return [(cx + r * math.cos(a0 + (a1 - a0) * k / n), cy + r * math.sin(a0 + (a1 - a0) * k / n))
@@ -178,7 +183,7 @@ def _arc(cx, cy, r, a0, a1, n):
 
 
 def _round_poly(x0, y0, x1, y1, r):
-    """圓角矩形的外框點（逆時針）。"""
+    """Outline points of a rounded rectangle (counter-clockwise)."""
     r = max(0.0, min(r, (x1 - x0) / 2, (y1 - y0) / 2))
     pts = []
     pts += _arc(x1 - r, y0 + r, r, -math.pi / 2, 0.0, 4)
@@ -218,7 +223,7 @@ def _text(x, y, text, size, color):
     blf.draw(0, text)
 
 
-# 圖示的尺寸（乘介面縮放）
+# Icon sizes (multiplied by the UI scale)
 KEY_H = 16.0
 KEY_FONT = 9.5
 MOUSE_W = 13.0
@@ -232,7 +237,9 @@ def _key_w(text, s):
 
 
 def _layout(toks, s):
-    """每個圖示的 (圖示, x 位移, 後面加不加「+」)，和總寬度。修飾鍵和後面的鍵 / 滑鼠之間加「+」。"""
+    """For each icon (icon, x offset, whether a "+" follows it), and the total width. A "+" goes between a
+    modifier key and the key / mouse after it.
+    """
     out, x = [], 0.0
     for i, tok in enumerate(toks):
         kind = tok[0]
@@ -272,24 +279,26 @@ def tokens_width(toks, s):
 def _draw_key(p, x, ymid, text, s, alpha):
     w = _key_w(text, s)
     y0, y1 = ymid - KEY_H * s / 2, ymid + KEY_H * s / 2
-    round_rect(p, x, y0, x + w, y1, 3.5 * s, (0.50, 0.50, 0.52, alpha))            # 鍵的側邊（看起來是一顆鍵）
-    round_rect(p, x, y0 + 2.0 * s, x + w, y1, 3.5 * s, (0.90, 0.90, 0.92, alpha))  # 鍵面
+    round_rect(p, x, y0, x + w, y1, 3.5 * s, (0.50, 0.50, 0.52, alpha))            # side of the key (looks like a key)
+    round_rect(p, x, y0 + 2.0 * s, x + w, y1, 3.5 * s, (0.90, 0.90, 0.92, alpha))  # key top
     tw = _text_w(text, KEY_FONT * s)
     _text(x + (w - tw) / 2, y0 + 5.2 * s, text, KEY_FONT * s, (0.08, 0.08, 0.09, alpha))
 
 
 def _draw_mouse(p, x, ymid, which, s, accent, alpha):
-    """滑鼠：膠囊形的身體，上半圈是兩顆按鍵；按的那一顆（或中鍵 / 滾輪）亮起來。"""
+    """Mouse: a capsule-shaped body with the two buttons in its upper half; the button to press (or the middle
+    button / wheel) lights up.
+    """
     w, h = MOUSE_W * s, MOUSE_H * s
     r = w / 2
     y0, y1 = ymid - h / 2, ymid + h / 2
     xc, ys = x + r, y1 - r
-    split = y1 - h * 0.46  # 兩顆按鍵的下緣
+    split = y1 - h * 0.46  # lower edge of the two buttons
     body = _arc(xc, y1 - r, r, 0.0, math.pi, 10) + _arc(xc, y0 + r, r, math.pi, 2 * math.pi, 10)
     _fan(p, (xc, ymid), body, (0.14, 0.14, 0.15, alpha))
     hot = (accent[0], accent[1], accent[2], alpha)
     if which in ('L', 'R'):
-        # 按的那一顆整顆亮起來（四分之一圓 + 下面一截）
+        # The whole button to press lights up (a quarter circle + the piece below it)
         if which == 'L':
             pts = [(xc, split), (x, split), (x, ys)] + _arc(xc, ys, r, math.pi, math.pi / 2, 6)
             c = (x + r * 0.5, (split + y1) / 2)
@@ -301,7 +310,7 @@ def _draw_mouse(p, x, ymid, which, s, accent, alpha):
     ring = body + body[:1]
     p.lines([c for a, b in zip(ring, ring[1:]) for c in (a, b)], white, 1.3)
     p.lines([(x, split), (x + w, split), (xc, split), (xc, y1)], white, 1.1)
-    wc = hot if which == 'M' else (0.14, 0.14, 0.15, alpha)  # 中鍵 / 滾輪
+    wc = hot if which == 'M' else (0.14, 0.14, 0.15, alpha)  # middle button / wheel
     p.rect(xc - 1.6 * s, split + 2.0 * s, xc + 1.6 * s, y1 - 3.0 * s, wc)
     p.lines([(xc - 1.6 * s, split + 2.0 * s), (xc + 1.6 * s, split + 2.0 * s), (xc + 1.6 * s, split + 2.0 * s),
              (xc + 1.6 * s, y1 - 3.0 * s), (xc + 1.6 * s, y1 - 3.0 * s), (xc - 1.6 * s, y1 - 3.0 * s),
@@ -311,7 +320,7 @@ def _draw_mouse(p, x, ymid, which, s, accent, alpha):
 
 
 def _draw_drag(p, x, ymid, s, accent, alpha):
-    """拖曳：一條虛線尾巴加箭頭。"""
+    """Drag: a dashed tail with an arrowhead."""
     c = (accent[0], accent[1], accent[2], alpha)
     segs = [(x + 1.5 * s, x + 4.0 * s), (x + 6.0 * s, x + 8.5 * s), (x + 10.0 * s, x + 12.0 * s)]
     p.lines([pt for a, b in segs for pt in ((a, ymid), (b, ymid))], c, 1.6)
@@ -320,7 +329,7 @@ def _draw_drag(p, x, ymid, s, accent, alpha):
 
 
 def draw_tokens(p, x, ymid, toks, s, accent, alpha=1.0):
-    """畫一組按鍵圖示，回傳寬度。"""
+    """Draw one group of key icons; returns the width."""
     items, total = _layout(toks, s)
     hot = (accent[0], accent[1], accent[2], alpha)
     for tok, dx, w, plus in items:
@@ -366,17 +375,20 @@ def spec_tokens(spec, binds):
     return keymap.spec_tokens(_spec(spec), binds)
 
 
-# ---------------------------------------------------------------- 上方的提示介面
+# ---------------------------------------------------------------- Hint panel at the top
 
 def draw_hud(p, w, h, mode, hints, status, bounds=None, show_hints=True, fade=False, offset=(0.0, 0.0),
              binds=None, footer=FOOTER, zoom=1.0, resize_hot=False):
-    """模式外框 + 上方的提示介面。
+    """Mode frame + the hint panel at the top.
 
-    hints：[(spec, 說明)]，spec 見 keymap.spec_tokens（舊的純文字也可以）。
-    回傳 {"tabs": [(mode, x0, y0, x1, y1)], "rect": 分頁列, "panel": 整個介面, "grip": 抓把,
-          "offset": 實際用的位移（拖到 3D 視窗外會被擋住）, "resize": 右下角縮放的把手}。
-    zoom：介面的大小（使用者拖右下角調的）；resize_hot：游標在把手上 / 正在縮放（把手亮起來）。
-    分頁列會吃掉點擊；說明的部分點下去照樣畫在模型上，滑鼠移到說明上面時（fade）說明變淡。
+    hints: [(spec, description)]; for spec see keymap.spec_tokens (the old plain text works too).
+    Returns {"tabs": [(mode, x0, y0, x1, y1)], "rect": tab bar, "panel": the whole panel, "grip": grip,
+             "offset": the offset actually used (dragging out of the 3D viewport is blocked),
+             "resize": the resize handle in the bottom right corner}.
+    zoom: size of the panel (set by the user dragging the bottom right corner); resize_hot: the cursor is on the
+    handle / a resize is in progress (the handle lights up).
+    The tab bar swallows clicks; a click on the hints part still draws on the model, and the hints fade while the
+    mouse is over them (fade).
     """
     s0 = p.scale
     s = s0 * zoom
@@ -384,12 +396,12 @@ def draw_hud(p, w, h, mode, hints, status, bounds=None, show_hints=True, fade=Fa
     left, right, top = bounds if bounds is not None else (0.0, float(w), float(h))
     binds = binds or keymap.bindings()
 
-    # 外框（不跟著介面縮放）
+    # Frame (does not scale with the panel)
     m = 2.0 * s0
     p.lines([(m, m), (w - m, m), (w - m, m), (w - m, h - m),
              (w - m, h - m), (m, h - m), (m, h - m), (m, m)], color, 4.0)
 
-    # ---- 量尺寸
+    # ---- Measure the sizes
     title = "PAINTOPO"
     tab_pad, gap, tab_h, inner = 9.0 * s, 4.0 * s, 25.0 * s, 9.0 * s
     grip_w = 16.0 * s
@@ -411,7 +423,8 @@ def draw_hud(p, w, h, mode, hints, status, bounds=None, show_hints=True, fade=Fa
                 max((_text_w(a, 10.5 * s) for _t, a in c), default=0.0))
 
     sizes = [col_size(c) for c in cols]
-    # 寬度一律用完整的說明量：收起說明時分頁不會跑位，同一個位置再點一次就能打開
+    # The width is always measured with the full hints: the tabs do not shift when the hints are hidden, and
+    # clicking the same spot again opens them
     hint_w = sum(kw + col_gap + aw for kw, aw in sizes) + col_sep * (len(cols) - 1)
     foot = [(spec_tokens(sp, binds), text) for sp, text in footer]
     foot_items = [tokens_width(t, s) + 5.0 * s + _text_w(a, 10.0 * s) for t, a in foot]
@@ -428,7 +441,7 @@ def draw_hud(p, w, h, mode, hints, status, bounds=None, show_hints=True, fade=Fa
     px0 = cx - panel_w / 2.0
     if panel_w + 8.0 * s <= right - left:
         px0 = max(left + 4.0 * s, min(px0, right - 4.0 * s - panel_w))
-    # 使用者拖過的位移（擋在 3D 視窗裡）
+    # The offset the user dragged it by (kept inside the 3D viewport)
     ox, oy = offset
     nx0 = min(max(px0 + ox, 4.0 * s), max(4.0 * s, w - 4.0 * s - panel_w))
     dy = min(max(oy, 4.0 * s - py0), h - 4.0 * s - py1)
@@ -439,12 +452,12 @@ def draw_hud(p, w, h, mode, hints, status, bounds=None, show_hints=True, fade=Fa
     py0 += dy
     py1 += dy
 
-    # ---- 底板、抓把、分頁
-    k = 0.3 if fade else 1.0  # 說明部分的不透明度
+    # ---- Background, grip, tabs
+    k = 0.3 if fade else 1.0  # opacity of the hints part
     round_rect(p, px0, sep_y, px1, py1, 5.0 * s, (0.07, 0.07, 0.07, 0.9))
     p.rect(px0, py0, px1, sep_y, (0.07, 0.07, 0.07, 0.74 * k))
     text_y = sep_y + (tab_h - 9.0 * s) / 2.0
-    gx = (px0 + px1) / 2.0 - bar_w / 2.0  # 分頁整組置中：說明長短不同（例如編輯曲線時）分頁也不會跑位
+    gx = (px0 + px1) / 2.0 - bar_w / 2.0  # tabs centered as one group: hint length (e.g. curve edit) never shifts them
     for i in range(2):
         for j in range(3):
             dx, dy_ = gx + 4.0 * s + i * 5.0 * s, sep_y + tab_h / 2 - 5.0 * s + j * 5.0 * s
@@ -465,9 +478,9 @@ def draw_hud(p, w, h, mode, hints, status, bounds=None, show_hints=True, fade=Fa
               (0.05, 0.05, 0.05, 1.0) if on else (0.78, 0.78, 0.78, 1.0))
         tab_rects.append((m_, x, sep_y, x + wd, sep_y + tab_h))
         x += wd + gap
-    p.rect(px0, sep_y - 1.0 * s, px1, sep_y + 1.0 * s, color)  # 分頁下緣的線，讓說明看起來屬於這個分頁
+    p.rect(px0, sep_y - 1.0 * s, px1, sep_y + 1.0 * s, color)  # line below the tabs, ties the hints to this tab
 
-    # ---- 狀態、按鍵說明
+    # ---- Status, key hints
     def mid(i):
         return sep_y - 4.0 * s - i * row_h - row_h * 0.5
 
@@ -489,7 +502,7 @@ def draw_hud(p, w, h, mode, hints, status, bounds=None, show_hints=True, fade=Fa
             fx += iw + 16.0 * s
         _text(fx, yf - 3.2 * s, FOOTER_NOTE, 9.5 * s, (0.55, 0.55, 0.55, k))
 
-    # ---- 右下角縮放的把手：三條斜線（介面縮很小也還抓得到）
+    # ---- Resize handle in the bottom right corner: three diagonal lines (still easy to grab on a tiny panel)
     R = max(14.0 * s0, 12.0 * s)
     rx1, ry0 = px1 - 2.0 * s0, py0 + 2.0 * s0
     hc = (color[0], color[1], color[2], 1.0) if resize_hot else (0.75, 0.75, 0.75, max(k, 0.7))
