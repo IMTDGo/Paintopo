@@ -15,17 +15,23 @@
 按鍵可以在 Edit > Preferences > Add-ons > Paintopo（展開）裡改。
 
 支援 **Blender 5.2 以上**（5.2、5.3 測試過），以擴充套件（Extension，`blender_manifest.toml`）的格式發佈。
-目前版本 **1.2.1**。
+目前版本 **1.2.2**。
 
 ## 教學影片
 
-三分鐘內看完所有功能，左下角即時顯示按到的鍵（畫面文字是英文）。
+[![Paintopo 教學影片（YouTube）](docs/tutorial-video.jpg)](https://youtu.be/k-Qcj2KVfnY)
+
+**[在 YouTube 看完整教學（6 分鐘）](https://youtu.be/k-Qcj2KVfnY)**：從安裝開始，每個功能依序示範一次，
+英文旁白和字幕，畫面右側列出每一步要按的鍵。
+在 Blender 裡，側邊欄 N > Paintopo 最下面的 **Video Tutorial** 按鈕也會開這支影片。
+
+三分鐘的無旁白快速版，左下角即時顯示按到的鍵（畫面文字是英文）：
 
 https://github.com/user-attachments/assets/306a5a6b-322d-4335-b474-36623a7e30f9
 
 ## 安裝（Blender 5.2 以上）
 
-到 [Releases](https://github.com/IMTDGo/Paintopo/releases) 下載 `paintopo-1.2.1.zip`（或在 repo 根目錄用下面的指令自己打包），拖進 Blender 視窗，或用
+到 [Releases](https://github.com/IMTDGo/Paintopo/releases) 下載 `paintopo-1.2.2.zip`（或在 repo 根目錄用下面的指令自己打包），拖進 Blender 視窗，或用
 Edit > Preferences > Get Extensions，右上角 ⌄ 選單 > **Install from Disk…**。
 已經裝了舊版的話，直接裝新版會覆蓋，不用先移除，也不用重開 Blender。
 
@@ -64,6 +70,7 @@ Edit > Preferences > Get Extensions，右上角 ⌄ 選單 > **Install from Disk
 8. 側邊欄有**面數統計**：Retopo 網格目前的頂點、邊、面、三角面數。面模式有預覽時多一塊 **After fill (preview)**，
    顯示按 Enter 填下去之後的總數和會多幾個（相鄰區域共用的邊界、接在既有網格邊界上的點不重複算）；
    Ctrl+滾輪改密度、畫線、刪線時馬上跟著更新。
+9. 側邊欄最下面的 **Video Tutorial** 按鈕會用瀏覽器開 YouTube 上的[教學影片](https://youtu.be/k-Qcj2KVfnY)。
 
 再次進入工具時，網格和還沒建面的導引線都會接著用，可以直接接在舊網格的邊界上繼續畫。
 
@@ -328,6 +335,11 @@ Alt+左鍵直直畫過額頭的網格和剛拉的那條面 → 預覽 1 圈、96
   面模式在兩圈之間畫一條線 → bridge 預覽（和一般區域一樣的格線），Enter → 54 → 390 面；從標題列模式選單選 Object Mode → 離開，選單變回 Object Mode；
   選著圓柱按 Retopo Mode → 直接開始、欄位填好，再按一次 → 離開。整個過程視窗真的重畫標題列沒有錯誤訊息。
 
+### 1.2.1 → 1.2.2
+
+- 側邊欄（N > Paintopo）最下面多一個 **Video Tutorial** 按鈕，用瀏覽器開 YouTube 上的教學影片
+  （六分鐘，英文旁白和字幕）。用的是 Blender 內建的開網址功能，外掛本身不連網路。其他功能和操作都沒有變。
+
 ### 1.2.0 → 1.2.1
 
 - Blender Extensions 審核要求：**模組的匯入改成官方的寫法**（Add-on Development Setup > Reloading Scripts）。
@@ -423,7 +435,7 @@ GPL-3.0-or-later，全文見 [LICENSE](LICENSE)（和 `paintopo/blender_manifest
 [中文](#paintopo) | **English**
 
 Paintopo is a retopology extension for **Blender 5.2 and later** (tested on 5.2 and 5.3): you draw the new topology straight onto the high-poly model.
-Current version **1.2.1**, released as a Blender extension (`blender_manifest.toml`). License: GPL-3.0-or-later.
+Current version **1.2.2**, released as a Blender extension (`blender_manifest.toml`). License: GPL-3.0-or-later.
 
 Two modes, both inside **Retopo Mode**:
 
@@ -437,13 +449,19 @@ Two modes, both inside **Retopo Mode**:
 
 ### Tutorial video
 
-Every feature in under three minutes, with the keys being pressed shown live at the bottom-left.
+[![Paintopo video tutorial on YouTube](docs/tutorial-video.jpg)](https://youtu.be/k-Qcj2KVfnY)
+
+**[Watch the full tutorial on YouTube (6 minutes)](https://youtu.be/k-Qcj2KVfnY)**: installing the extension, then
+every tool in order, with English narration and captions and the keys for each step listed beside the viewport.
+In Blender, the **Video Tutorial** button at the bottom of the sidebar (N > Paintopo) opens the same video.
+
+A shorter run-through without narration, under three minutes, with the keys being pressed shown live at the bottom-left:
 
 https://github.com/user-attachments/assets/306a5a6b-322d-4335-b474-36623a7e30f9
 
 ### Install (Blender 5.2 and later)
 
-Download `paintopo-1.2.1.zip` from [Releases](https://github.com/IMTDGo/Paintopo/releases) and drag it into Blender, or use
+Download `paintopo-1.2.2.zip` from [Releases](https://github.com/IMTDGo/Paintopo/releases) and drag it into Blender, or use
 Edit > Preferences > Get Extensions > ⌄ (top right) > **Install from Disk…**.
 Installing over an older version replaces it; no restart is needed.
 
@@ -472,6 +490,8 @@ To build the zip yourself, run this from the repo root (it validates the manifes
 7. The sidebar shows **mesh stats**: vertices, edges, faces and triangles of the retopo mesh. In Face mode with a preview
    it adds **After fill (preview)**: the totals after Enter and how many get added (shared borders and points welded to
    the existing mesh count once). It updates right away on Ctrl+Wheel, new guides and deletes.
+8. The **Video Tutorial** button at the bottom of the sidebar opens the [tutorial](https://youtu.be/k-Qcj2KVfnY) on
+   YouTube in your web browser.
 
 Your mesh and unbuilt guides carry over the next time you enter, so you can keep drawing from the old borders.
 
@@ -583,6 +603,12 @@ quad size. Release builds, Esc cancels.
 
 22 background suites (545 checks, simulated input in Blender 5.2) pass, plus a run of the installed zip in a real
 Blender window with screenshots. The detailed logs are in the Chinese section (測試結果).
+
+### Changes in 1.2.2
+
+- The sidebar (N > Paintopo) has a **Video Tutorial** button at the bottom. It opens the tutorial on YouTube (six
+  minutes, English narration and captions) in your web browser, using Blender's own "open URL" operator; the add-on
+  itself does not go online. Nothing else changes.
 
 ### Changes in 1.2.1
 

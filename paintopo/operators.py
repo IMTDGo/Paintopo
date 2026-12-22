@@ -14,6 +14,7 @@ Retopo Mode:
   - The hint panel at the top can be moved by dragging its grip (double-click the grip to put it back)
   - Backface Culling in the sidebar: the back faces of the retopo mesh are not drawn (newly added faces do not
     block the view)
+  - Video Tutorial at the bottom of the sidebar: opens the tutorial in the web browser
 """
 
 import math
@@ -40,6 +41,7 @@ UNDO_LIMIT = 64
 
 COLLECTION = "Paintopo"
 RETOPO_ICON = 'MOD_REMESH'
+TUTORIAL_URL = "https://youtu.be/k-Qcj2KVfnY"  # the narrated video tutorial, opened from the sidebar
 
 _running = None  # the running tool (there is only ever one)
 _quiet = False   # do not trigger the "object changed, restart" when the code itself changes the Source field
@@ -859,6 +861,11 @@ class PAINTOPO_PT_panel(bpy.types.Panel):
                      depress=backface_on(context))
         if not on:
             layout.label(text="Select the high-poly (or its _retopo)")
+
+        # Help: the video tutorial opens in the web browser (Blender's own operator; the add-on itself does not
+        # go online)
+        layout.separator()
+        layout.operator("wm.url_open", text="Video Tutorial", icon='URL').url = TUTORIAL_URL
 
 
 def _draw_stats(layout, live):
