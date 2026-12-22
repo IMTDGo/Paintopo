@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "paintopo"
-version = "1.2.1"
+version = "1.2.2"
 name = "Paintopo"
 tagline = "Retopology by drawing with Point and Face modes"
 maintainer = "IMTDGo"
